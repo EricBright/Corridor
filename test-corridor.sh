@@ -15,6 +15,7 @@
 #   8. experimental profiles are refused without --i-know-risks
 #   9. a profile that fails the corridor gate is refused, not written
 #  10. snapshot captures a baseline; watch exits cleanly
+#  11. --json output is valid JSON with the documented schema (GUI contract)
 
 set -uo pipefail
 
@@ -203,6 +204,39 @@ agrep "refusal explains the memory doubling" "doubles cache memory" "$OUT"
 # ---------------------------------------------------------------- 6. status drift / aligned
 t "status reports DRIFT while wall (131072) != believed (262144)" 1 status 256k-corridor
 agrep "drift names both numbers" "2:1 fill signature" "$OUT"
+
+# ---------------------------------------------------------------- 6b. JSON contract (drift state)
+runj() { bash "$SCRIPT" "$@" > "$OUT" 2>"$ROOT/err.txt"; }
+jget() { # jget <python-expr over d> → prints value from $OUT
+  python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+print($1)
+" "$OUT"
+}
+jchk() { # jchk <desc> <expr> <expected>
+  local got; got=$(jget "$2" 2>/dev/null)
+  if [[ "$got" == "$3" ]]; then
+    pass=$((pass + 1)); printf '  ok    %s\n' "$1"
+  else
+    fail=$((fail + 1)); printf '  FAIL  %s (got=%s want=%s)\n' "$1" "$got" "$3"
+  fi
+}
+runj status 256k-corridor --json
+rc=$?
+(( rc == 1 )) && { pass=$((pass+1)); printf '  ok    status --json exits 1 on DRIFT\n'; } \
+  || { fail=$((fail+1)); printf '  FAIL  status --json rc=%s want=1\n' "$rc"; }
+python3 -m json.tool "$OUT" >/dev/null 2>&1 \
+  && { pass=$((pass+1)); printf '  ok    status --json is valid JSON (stdout only)\n'; } \
+  || { fail=$((fail+1)); printf '  FAIL  status --json is not valid JSON\n'; }
+jchk "status --json schema"        "d['schema']"                    "corridor-status/v1"
+jchk "status --json verdict DRIFT" "d['verdict']"                   "DRIFT"
+jchk "status --json wall number"   "d['wall']"                      "131072"
+jchk "status --json believed"      "d['believed']"                  "262144"
+jchk "status --json drift reasons non-empty" "len(d['drift_reasons']) > 0" "True"
+jchk "status --json profile gate_ok"  "d['profile']['gate_ok']"     "True"
+jchk "status --json profile trigger"  "d['profile']['trigger']"     "196608"
+
 python3 - "$ROOT/models.json" <<'PY'
 import json, sys
 p = sys.argv[1]
@@ -244,6 +278,30 @@ t "snapshot captures baseline" 0 snapshot testtag
   && { pass=$((pass+1)); printf '  ok    baseline file captured\n'; } \
   || { fail=$((fail+1)); printf '  FAIL  baseline file missing\n'; }
 t "watch exits cleanly with no events" 0 watch 1
+
+# ---------------------------------------------------------------- 11. JSON contract (aligned state, list)
+runj status 256k-corridor --json
+rc=$?
+(( rc == 0 )) && { pass=$((pass+1)); printf '  ok    status --json exits 0 on ALIGNED\n'; } \
+  || { fail=$((fail+1)); printf '  FAIL  status --json rc=%s want=0\n' "$rc"; }
+jchk "status --json schema (aligned)" "d['schema']"                    "corridor-status/v1"
+jchk "status --json verdict ALIGNED"  "d['verdict']"                   "ALIGNED"
+jchk "status --json wall"             "d['wall']"                      "262144"
+jchk "status --json ratio_patch"      "d['ratio_patch']"               "0.75"
+jchk "status --json no drift reasons" "len(d['drift_reasons'])"        "0"
+jchk "status --json profile window"   "d['profile']['window']"         "262144"
+jchk "status --json profile cadence"  "d['profile']['cadence']"        "156K"
+runj status --json
+jchk "status --json without profile is null" "d['profile'] is None"    "True"
+runj list --json
+python3 -m json.tool "$OUT" >/dev/null 2>&1 \
+  && { pass=$((pass+1)); printf '  ok    list --json is valid JSON\n'; } \
+  || { fail=$((fail+1)); printf '  FAIL  list --json is not valid JSON\n'; }
+jchk "list --json schema"             "d['schema']"                    "corridor-list/v1"
+jchk "list --json profile count"      "len(d['profiles'])"             "6"
+jchk "list --json bad-margin refused" "[p['gate_ok'] for p in d['profiles'] if p['name']=='bad-margin'][0]" "False"
+jchk "list --json 256k trigger"       "[p['trigger'] for p in d['profiles'] if p['name']=='256k-corridor'][0]" "196608"
+jchk "list --json quality text present" "len([p for p in d['profiles'] if p.get('quality')]) > 0" "True"
 
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"

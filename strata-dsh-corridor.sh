@@ -248,32 +248,64 @@ poll_for_wall() { # poll_for_wall <expected> <seconds>
 # ---------------------------------------------------------------- commands
 
 cmd_list() {
-  banner
-  printf '\n  %sprofile%-22s %s%9s %10s %10s %9s %s%s\n' "$C_DIM" "" "$C_RST" "window" "trigger" "cap" "margin" "risk"
-  local f name risk w
+  local json=0
+  local a
+  for a in "$@"; do [[ "$a" == "--json" ]] && json=1; done
+  (( ! json )) && banner
+  (( ! json )) && printf '\n  %sprofile%-22s %s%9s %10s %10s %9s %s%s\n' "$C_DIM" "" "$C_RST" "window" "trigger" "cap" "margin" "risk"
+  local f name risk w profiles_json="[" first=1
   for f in "$PROFILES_DIR"/*.env; do
     [[ -f "$f" ]] || continue
     name="$(basename "$f" .env)"
     load_profile "$name"
-    if gate_check; then
-      printf '  %-24s %10s %10s %10s %9s  %s\n' "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$PF_RISK"
-      [[ -n "$PF_QUALITY" ]] && printf '      %squality:%s  %s\n' "$C_DIM" "$C_RST" "$PF_QUALITY"
-      printf '      %scadence:%s  ~%s growth/compaction (est.)  ·  KV: %s\n' "$C_DIM" "$C_RST" \
-        "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
-        "$(kv_quality_text "$PF_KV")"
+    local ok=0
+    gate_check && ok=1
+    if (( ok )); then
+      if (( json )); then
+        [[ $first -eq 0 ]] && profiles_json+=","
+        first=0
+        profiles_json+=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","kv_quality":"%s","gate_ok":true}' \
+          "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$ROOM" "$PF_RISK" \
+          "${PF_QUALITY//\"/\\\"}" \
+          "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
+          "$(kv_quality_text "$PF_KV")")
+      else
+        printf '  %-24s %10s %10s %10s %9s  %s\n' "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$PF_RISK"
+        [[ -n "$PF_QUALITY" ]] && printf '      %squality:%s  %s\n' "$C_DIM" "$C_RST" "$PF_QUALITY"
+        printf '      %scadence:%s  ~%s growth/compaction (est.)  ·  KV: %s\n' "$C_DIM" "$C_RST" \
+          "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
+          "$(kv_quality_text "$PF_KV")"
+      fi
     else
-      printf '  %-24s %10s  %sREFUSED%s\n' "$PF_NAME" "$PF_W" "$C_RED" "$C_RST"
+      if (( json )); then
+        [[ $first -eq 0 ]] && profiles_json+=","
+        first=0
+        profiles_json+=$(printf '{"name":"%s","window":%s,"gate_ok":false}' "$PF_NAME" "$PF_W")
+      else
+        printf '  %-24s %10s  %sREFUSED%s\n' "$PF_NAME" "$PF_W" "$C_RED" "$C_RST"
+      fi
     fi
   done
-  printf '\n  gate: trigger + output_cap + margin_floor <= window;  window - trigger >= minSummaryTokens\n'
+  if (( json )); then
+    profiles_json+="]"
+    printf '{"schema":"corridor-list/v1","profiles":%s}\n' "$profiles_json"
+  else
+    printf '\n  gate: trigger + output_cap + margin_floor <= window;  window - trigger >= minSummaryTokens\n'
+  fi
 }
 
-cmd_status() { # cmd_status [profile]
-  local prof="${1:-}"
+cmd_status() { # cmd_status [profile] [--json]
+  local prof="" json=0 a
+  for a in "$@"; do
+    case "$a" in
+      --json) json=1 ;;
+      *) prof="$a" ;;
+    esac
+  done
   [[ -n "$prof" ]] && load_profile "$prof"
   IF_MODEL="$PF_MODEL"
-  banner
-  local mj wall mid believed maxtok ratio_patch elog n kv_cur="unknown" instf
+  (( ! json )) && banner
+  local mj wall mid believed maxtok ratio_patch elog kv_cur="unknown" instf
   mj=$(fetch_models_json)
   wall=$(json_field "$mj" context_length 2>/dev/null) || wall=""
   mid=$(json_field "$mj" instanceId 2>/dev/null) || mid=""
@@ -283,6 +315,57 @@ cmd_status() { # cmd_status [profile]
   maxtok=$(read_log_field 'request/header' maxTokens 2>/dev/null) || maxtok=""
   ratio_patch=$(awk -v b="$BLOCK_BEGIN" -v e="$BLOCK_END" '$0==b{inb=1;next} $0==e{inb=0} inb' "$PATCH_FILE" 2>/dev/null | grep -oE 'thresholdRatio: *[0-9.]+' | head -1 | grep -oE '[0-9.]+') || ratio_patch=""
   elog=$(discover_engine_log 2>/dev/null) || elog=""
+
+  if (( json )); then
+    # gate_check runs exactly once here (silently); it sets TRIGGER/CAP/MARGIN_LEFT/ROOM.
+    local gate_ok=1
+    if [[ -n "$prof" ]]; then
+      gate_check >/dev/null 2>&1 || gate_ok=0
+    fi
+    local prof_json="null"
+    if [[ -n "$prof" ]]; then
+      local gate_json="false"
+      (( gate_ok )) && gate_json="true"
+      prof_json=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","gate_ok":%s}' \
+        "$PF_NAME" "$PF_W" "${TRIGGER:-0}" "${CAP:-0}" "${MARGIN_LEFT:-0}" "${ROOM:-0}" "$PF_RISK" \
+        "${PF_QUALITY//\"/\\\"}" \
+        "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
+        "$gate_json")
+    fi
+    local warn_json="[]"
+    if [[ -n "$elog" && -f "$elog" ]]; then
+      warn_json=$(grep -aE 'WARNING|#2090|expert slots resident|engine exited' "$elog" 2>/dev/null | tail -3 | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin]))' 2>/dev/null) || warn_json="[]"
+    fi
+    # Verdict mirrors the human branch's conditions exactly:
+    #   wall != believed, gate failure, wall != profile window, ratio mismatch -> DRIFT.
+    #   output-cap / KV mismatches are soft warnings, never drift.
+    local verdict="ALIGNED"
+    local -a drift_reasons=() soft_warnings=()
+    if [[ -n "$wall" && -n "$believed" && "$wall" != "$believed" ]]; then
+      drift_reasons+=("DSH believes $believed, engine wall is $wall")
+      verdict="DRIFT"
+    fi
+    if [[ -n "$prof" ]]; then
+      if (( ! gate_ok )); then
+        drift_reasons+=("profile '$PF_NAME' fails the corridor gate")
+        verdict="DRIFT"
+      else
+        [[ "$wall" == "$PF_W" ]] || { drift_reasons+=("engine wall $wall != profile window $PF_W"); verdict="DRIFT"; }
+        [[ "$ratio_patch" == "$PF_RATIO" ]] || { drift_reasons+=("patch ratio ${ratio_patch:-none} != profile $PF_RATIO"); verdict="DRIFT"; }
+        [[ "$maxtok" == "$PF_MAXOUT" ]] || soft_warnings+=("DSH output cap $maxtok != profile $PF_MAXOUT")
+        [[ "$kv_cur" == "$PF_KV" ]] || soft_warnings+=("context memory '$kv_cur' != profile KV_MODE $PF_KV")
+      fi
+    fi
+    local reasons_json="[]" warnings_json="[]"
+    reasons_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${drift_reasons[@]+"${drift_reasons[@]}"} 2>/dev/null) || reasons_json="[]"
+    warnings_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${soft_warnings[@]+"${soft_warnings[@]}"} 2>/dev/null) || warnings_json="[]"
+    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s}\n' \
+      "${wall:-null}" "${believed:-null}" "${maxtok:-null}" "${ratio_patch:-null}" \
+      "${mid:-}" "$kv_cur" "$(kv_quality_text "$kv_cur")" "$prof_json" \
+      "$verdict" "$reasons_json" "$warnings_json" "$warn_json"
+    if [[ "$verdict" == "DRIFT" ]]; then return 1; fi
+    return 0
+  fi
 
   printf '\n  %sengine wall (Strata :47831)%s   %s\n' "$C_DIM" "$C_RST" "${wall:-unreachable}"
   printf '  %sDSH believed window (log)%s    %s\n' "$C_DIM" "$C_RST" "${believed:-no request yet}"
@@ -535,10 +618,12 @@ usage() {
 $(printf '%s' "${C_BLD}strata-dsh-corridor${C_RST}") — switch Strata↔DSH context corridors without hunting settings.
 
   $0 list                     profiles + gate math
+  $0 list --json              machine-readable profiles (GUI contract)
   $0 status [profile]         live 4-way verdict: engine wall, DSH believed window,
-                              output cap, compaction ratio (+ engine warnings)
+                               output cap, compaction ratio (+ engine warnings)
+  $0 status [profile] --json  machine-readable verdict (GUI contract)
   $0 apply <profile> [flags]  write compaction policy + Strata instance context,
-                              verify both sides
+                               verify both sides
   $0 revert [--to tag]        restore baseline (default: pristine, else shipped)
   $0 snapshot [tag]           capture current state as a git-tagged baseline
   $0 watch [seconds]          tail session + engine logs after a change
@@ -566,8 +651,8 @@ EOF
 
 cmd="${1:-help}"; shift || true
 case "$cmd" in
-  list) cmd_list ;;
-  status|doctor) cmd_status "${1:-}" ;;
+  list) cmd_list "$@" ;;
+  status|doctor) cmd_status "$@" ;;
   apply) cmd_apply "$@" ;;
   revert) cmd_revert "$@" ;;
   snapshot) cmd_snapshot "${1:-pristine}" ;;
