@@ -9,7 +9,7 @@
 | Toolkit: `list` / `status` / `apply` / `revert` / `snapshot` / `watch` + `--json` | complete, committed, 61/61 tested |
 | Live corridor | ALIGNED — wall 262,144 = believed 262,144; ratio 0.75; output cap 32,768; KV automatic (resolves INT8); instance `1b3a2642-0c0f…` |
 | Pressure compaction | **validated live end-to-end**: fired under the 0.75 policy (session events seq 742/743/745); engine prompt dropped 224,807 → 56,297 tokens (engine log, 2026-12-30 ~03:00) |
-| GUI | dormant scaffold in `gui/` (never compiled); route decision **open** — see below |
+| GUI | **route decided: Path A — egui/eframe in Rust** (D2; ARCHITECTURE.md §6); dormant scaffold in `gui/` (eframe 0.32, never compiled; refresh to 0.37 during vetting) |
 | Baselines | shipped known-good (`shipped/known-good.env`) + captured `pristine` (git-tagged, commit aabd17a) |
 
 ## Tonight (2026-12-29/30 session) — what happened
@@ -20,7 +20,18 @@
 4. GUI planned and approved by user: eframe toolkit, full panel set, named "Corridor". Scaffold written: `gui/src/main.rs` (~700 lines; parses the JSON contract, worker-thread CLI subprocesses, 4 tabs + details pane). `gui/Cargo.lock` pins the 396-package tree.
 5. User raised a supply-chain objection to the 396-crate dependency surface **before any vetting was shown** — objection upheld as a process gap. Route decision deferred to the next session; options and the vetting protocol recorded in [docs/DECISIONS.md](docs/DECISIONS.md) (D2).
 
-## Open decision — GUI route (ask the user first thing)
+## 2026-12-30 daytime session — what happened
+
+1. Architecture brainstorm at the user's request: layered design (config / logic / presentation) with a single source of truth for facts that change — recorded in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+2. GUI skin decided after weighing Qt/Kirigami (native HIG, but no pure-Rust path) against egui: **Path A — egui/eframe in Rust**, themed Plasma-like (DECISIONS.md D2). Binding user constraints: no C/C++/JS; memory-safe + statically typed preferred; supply-chain caution.
+3. Quality pillars added: per-language linting + falsifiable-test audit (DECISIONS.md D7; ARCHITECTURE.md §7–8). `oxlint` confirmed not applicable (project has no JS/TS).
+4. `python3-pyqt6` 6.12.1-1.fc45 confirmed to exist (user ran `dnf info`) — Path B was feasible but not chosen.
+
+## Decided — GUI route: Path A, egui/eframe in Rust (2026-12-30 daytime)
+
+**Decision:** egui/eframe in Rust, themed to feel Plasma-like. Kirigami/Qt set aside (no pure-Rust path; user confirmed "native-looking is enough"). yad is the zero-dependency fallback; CLI-only a valid endpoint. The vetting protocol (fetch → audit → user review → vendor → build) still gates any compile.
+
+Options considered (kept for reference):
 
 | Option | New dependencies | Notes |
 |---|---|---|
@@ -36,9 +47,8 @@ User context that shapes the choice: non-programmer, quality-conscious, security
 1. Read this file, then the [README.md](README.md) documentation index.
 2. Re-verify live state: `bash strata-dsh-corridor.sh status 256k-corridor --json` — expect `ALIGNED`. Numbers may legitimately differ if the user changed Strata/Cherry Studio since; `status` names the drifting knob.
 3. `bash test-corridor.sh` → expect 61/61 before committing anything.
-4. Ask the user which GUI route (table above). The decision was deferred 2026-12-30 ~03:15 AST (user going to bed).
-5. **yad route:** build `gui/corridor-gui.sh` (bash+yad, same architecture as the eframe plan: run CLI, parse output, render panels), register it in README, add test assertions where feasible, commit. No downloads.
-6. **eframe route:** follow D2's vetting protocol steps 1–4 *before any compile*; the scaffold in `gui/` and its pinned `Cargo.lock` are ready. Packaging after either route: AppImage via `appimagetool` (installed at `/usr/local/bin`), CiteWell artifact convention (`dist/<Name>-x86_64.AppImage` + `.sha256`).
+4. Route is decided (Path A — egui/Rust; DECISIONS.md D2). Next per [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9: **Phase B.0** falsifiability audit of the bash suite (no downloads) → **Phase B** facts extraction → **Phase C** gates → **Phase D** the egui GUI.
+5. **Phase D (egui GUI):** follow D2's vetting protocol steps 1–4 *before any compile* — fetch from upstream `emilk/egui`, audit build-script/network/FFI, user review, `cargo vendor` + pinned lock, then build. Refresh the `gui/` scaffold (eframe 0.32 → 0.37) during vetting. Packaging: AppImage via `appimagetool` (`/usr/local/bin`), CiteWell convention (`dist/<Name>-x86_64.AppImage` + `.sha256`).
 
 ## Key numbers (measured 2026-12-30, this machine, conditions labeled)
 

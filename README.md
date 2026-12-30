@@ -117,8 +117,9 @@ exact planned diff.
 |------|----------|------|--------------|---------|
 | README.md | Operator | always | starting any session | usage, commands, this index |
 | PROGRESS.md | Maintainer | always | starting any session | current state, open decisions, exact resume procedure |
+| docs/ARCHITECTURE.md | Domain expert | on-demand | changing the design or adding a layer | layer model, three truths, seam rules, skin decision, quality gates |
 | docs/INVARIANT.md | Domain expert | on-demand | asking why the gate exists | the 2026-12-29/30 failure + invariant arithmetic |
 | docs/RUNBOOK.md | Operator | on-demand | status says DRIFT, or the engine choked | recovery playbook |
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
-| docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D6 + dead ends |
-| gui/ | Maintainer | on-demand | resuming GUI work | dormant eframe scaffold; route open (PROGRESS.md) |
+| docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D7 + dead ends |
+| gui/ | Maintainer | on-demand | resuming GUI work | eframe scaffold; route decided: egui/Path A (DECISIONS.md D2) |

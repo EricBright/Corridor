@@ -16,7 +16,7 @@ untested second brain touching the user's configs.
 browser engine inside a process that touches configs, for no gain here).
 **Reversibility:** full — the CLI works standalone; the GUI is purely additive.
 
-## D2 — GUI toolkit: OPEN, deferred 2026-12-30 ~03:15 AST
+## D2 — GUI toolkit: DECIDED 2026-12-30 — Path A, egui/eframe in Rust
 
 **History:** eframe was chosen first — the only toolkit the disk-migration
 feasibility study verified compiling on this machine with zero dev headers
@@ -61,7 +61,35 @@ panel (status tiles, profile lists, dry-run text panes, apply flow with
 checkbox, revert confirm, watch progress). Trade-off: dialog-style UI, less
 polish than eframe. This was the assistant's recommendation at deferral time.
 
-**Decision pending:** user picks the route (see PROGRESS.md "Open decision").
+**Decision (2026-12-30 daytime session): Path A — egui/eframe in Rust.**
+
+The user first leaned Qt Quick + Kirigami (Plasma 6.8.4 / Wayland native, KDE
+HIG). Research that session found the Kirigami runtime *is* on this machine
+(`kf6-kirigami` 6.33.0 + addons, Qt6 6.12.1) and `python3-pyqt6` 6.12.1-1.fc45
+is confirmed available (user ran `dnf info`) — but every mature Kirigami path
+needs C++ (native) or Python glue (PyQt6/PySide6), and the Rust→Qt bindings
+that exist need a C++ compiler for codegen or lack Kirigami support. Under the
+user's binding constraints — **no C/C++/JS, Rust as much as possible, memory-
+safe + statically typed preferred** — Kirigami has no path. The user then
+clarified **"native-looking is enough"** (not the full framework), removing
+Kirigami's main advantage, and cloned egui (`storytold/egui` fork, v0.37),
+noting its **"unsafe forbidden"** badge and `deny.toml` — the memory-safety and
+supply-chain governance the user values.
+
+Memory-safety note that shaped the call: both paths are memory-safe at the
+layer we write (Rust unsafe-forbidden; Python/QML managed). Feared C/C++ lives
+only under the hood in either case (Qt is C++; egui links system C graphics
+libs) and is never written or maintained by us — so it eliminated native C++
+Kirigami but did not separate A from B.
+
+**Chosen:** egui/eframe in Rust, themed to feel Plasma-like. Keeps: statically
+typed, memory-safe, no reboot, one language, the existing `gui/` scaffold.
+Accepts: the 396-crate surface, governed by the vetting protocol above and by
+egui's own `deny.toml`/unsafe-forbidden posture. **Vet from upstream
+`emilk/egui`, not the `storytold` fork** (same code, trusted origin). Scaffold
+is eframe 0.32; the cloned repo is 0.37 — the version refresh is a Phase-D
+detail settled during vetting. yad stays the zero-dependency fallback; CLI-only
+a valid endpoint.
 
 ## D3 — Strata's side is semi-automated (decided 2026-12-30)
 
@@ -103,6 +131,39 @@ summaries route to the same engine that would be choked. The user tolerated
 512K in Strata's *own* chat (different compactor, shorter prompts, graceful
 fallback); that experience does not transfer to the gateway route. Hence:
 shipped, but gated and documented.
+
+## D7 — Quality gates and falsifiable tests are part of "done" (decided 2026-12-30)
+
+**What:** a change is not done until its gate chain passes and its tests are
+proven falsifiable.
+
+- **Lint per language:** bash → `shellcheck` (not installed yet — propose
+  `brew install shellcheck`); Rust → `cargo fmt --check` + `cargo clippy -- -D
+  warnings` (clippy present via rustup); dependencies → the D2 vetting protocol
+  + `cargo deny`/`cargo vet`. `oxlint` (installed, v1.100.0) is a JS/TS linter
+  and does **not** apply — this project has no JS/TS; the user confirmed that
+  is fine.
+- **Falsifiability audit** (the `test-falsifiability` skill's method, adapted:
+  its Python mutation tooling does not fit bash/Rust and no bash/Rust mutation
+  tool is installed — none will be installed just for this). Three phases:
+  structural read for tests that cannot fail by construction → mutation (hand-
+  built `sed` mutants on a scratch copy under `/var/tmp`, never the live
+  checkout) → direct sabotage of each survivor's claimed property, checking the
+  test then fails. Verdicts are recorded in this project's docs, never in the
+  skill. A survivor is a worklist entry, not a verdict (some are equivalent
+  mutants no test can catch).
+- **Facade lint:** grep the GUI source for known corridor constants (262144,
+  0.75, 47831, 196608…) and fail if any appear — the "no facts in UI" rule,
+  enforced.
+- **gates.toml + receipt discipline** (the convention CiteWell already uses):
+  one file declares the gate chain; "done" means a passing full-tier receipt.
+
+**When:** the falsifiability audit runs as **Phase B.0**, before facts are
+extracted and before the GUI trusts the JSON contract — the suite is about to
+become load-bearing, and a gate that cannot fail is not a gate. Existing
+evidence the suite bites: it caught the stale-mtime KV race (an intermittent
+defect manual testing missed). One catch is not a verdict; the audit shows
+which of the 61 are decoration.
 
 ## Dead ends — do not repeat
 
