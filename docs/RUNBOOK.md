@@ -48,4 +48,11 @@ Revert restores the patch and instance files, re-does the Strata reload click po
 - **`--verify-only`** exists for when you want to drive Strata's UI yourself but still want the verification and the DSH-side policy written.
 - **Experimental profiles and FP16 KV at ≥256K** need `--i-know-risks`; read the profile's comment block first (VRAM and `#2090` exposure).
 
+## Concurrent sessions and subagents
+
+Subagents (and any second DSH session) run in their own context: the main session's fill estimate stays still while Strata's count climbs. That is expected — each session has its own usage accounting, and the corridor invariant is per-session. Two things to know:
+
+- **Engine load is shared; the corridor is not.** If two sessions run near their triggers at once, the engine sees two large prefills competing for slots. Strata's slot manager handles this — the informational `#2090` "starting it earlier" lines in the engine log are it doing its job. The signal to act on is the *fatal* `#2090` variant ("no chunk of this request fits the slots that can be lent") or VRAM-below-reserve WARNINGs while both sessions are high: that is aggregate load, and the fix is to let one session compact or finish before pushing the other. The corridor tool guarantees per-session invariants; it deliberately does not schedule engine slots.
+- **Unverified assumption:** subagent sessions are assumed to inherit the managed compaction policy (`profiles/web/cordis.patch.yml`; trigger 196,608 at ratio 0.75). Watch a long-running subagent's fill: if it crosses ~196K without a compaction event, subagents are not under the managed policy and this section needs a correction. (Observed 2026-12-30: a background subagent climbed Strata-side while the main fill stayed still; it finished before reaching the trigger, so the question is still open.)
+
 *For the full documentation index, see [README.md](../README.md).*

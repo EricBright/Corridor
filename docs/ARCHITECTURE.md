@@ -94,15 +94,15 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 
 | Layer | Language | Gate | Tool | Status |
 |---|---|---|---|---|
-| Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); first run triaged — 6 real findings queued (PROGRESS.md) |
-| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 61 assertions |
+| Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); 6 real findings fixed (f7ca378) — all three scripts lint-clean |
+| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 88 assertions (B.0-strengthened; 11/11 mutants killed) |
 | Logic | bash | contract | JSON schema assertions in suite | ✅ |
 | GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
 | GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ clippy present (rustup) |
 | GUI | Rust | tests | `cargo test` | — (GUI tests pending) |
 | GUI | Rust | deps | vetting protocol + `cargo vet`/`cargo audit` | ⚠️ gated by D2 approval |
 | GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | — (build with Phase D) |
-| Any | — | falsifiability | mutation/sabotage audit (§8) | — (Phase B.0) |
+| Any | — | falsifiability | mutation/sabotage audit (§8) | ✅ B.0 done 2026-12-30 — [FALSIFIABILITY.md](FALSIFIABILITY.md) |
 
 `oxlint` (installed, v1.100.0) is a JavaScript/TypeScript linter. This project has no JS/TS, so it does not apply here — confirmed fine by the user (C1). It remains the right tool for JS projects such as CiteWell (which is XULRunner/JS-based and does contain JS + eslint configs).
 
@@ -122,16 +122,16 @@ Three phases, adapted:
 
 Verdicts are recorded **in this project's docs**, never in the skill.
 
-**Existing evidence the suite bites:** the stale-mtime KV race was caught by the suite (an intermittent defect manual testing missed), then made deterministic. One catch is not a falsifiability verdict — the audit shows which of the 61 are decoration.
+**Existing evidence the suite bites:** the stale-mtime KV race was caught by the suite (an intermittent defect manual testing missed), then made deterministic. One catch is not a falsifiability verdict — the audit settles it. **Phase B.0 ran 2026-12-30:** 19 mutants (8 killed, 11 survived) and 5 sabotage follow-ups; no lying tests were found, but 11 properties were unguarded or under-guarded. The worklist's 12 strengthenings brought the suite to 88 assertions, and all 11 survivors were re-run against it and killed — M4a is documented as hand-verified instead, being untestable in a single-threaded tree. Full record: [FALSIFIABILITY.md](FALSIFIABILITY.md).
 
-**When to run:** the suite is about to be trusted (it gates commits and will guard the GUI's contract). Per the skill's own triggers, run Phase 1 now (it is seconds) and the full audit as **Phase B.0** before facts are extracted into a suite we have not proven guards anything.
+**When to run:** the suite gates commits and will guard the GUI's contract (Phase D), so it must stay falsifiable: re-run the audit after any change that touches a safety property, or whenever a strengthening is suspected of going soft. Last full run: 2026-12-30 (Phase B.0 — results above).
 
 ## 9. Phase plan
 
 | Phase | Work | Done when | Skin-dependent |
 |---|---|---|---|
 | **A** | This architecture doc + change playbook (§10) | Committed, indexed in README | No |
-| **B.0** | Falsifiability audit of the bash suite (§8) | Verdicts recorded; survivors fixed or deleted | No |
+| **B.0** | Falsifiability audit of the bash suite (§8) — ✅ done 2026-12-30 | Verdicts recorded ([FALSIFIABILITY.md](FALSIFIABILITY.md)); 11/11 survivors killed by the 88-assertion suite; nothing deleted | No |
 | **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) | Suite green + identical JSON + docs updated | No |
 | **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline; optional JSON `watch` | Rules in doc + tests | No |
 | **D** | GUI adapter (skin decision here): eframe under vetting protocol, themed Plasma-like; "no facts in UI" lint; clippy/fmt gates | Smoke test + README/runbook + receipt | **Yes** |
@@ -155,4 +155,4 @@ Phases A–C are useful under any skin, including CLI-only. Phase D can be defer
 
 - **Skin: DECIDED 2026-12-30 — Path A, egui/eframe in Rust** (themed Plasma-like; Kirigami set aside — no pure-Rust path; yad is the zero-dep fallback). Full record: [DECISIONS.md](DECISIONS.md) D2.
 - **Vetting protocol green-light:** fetch egui sources (upstream `emilk/egui`, not the `storytold` fork) → audit build scripts/network/FFI → user review → vendor + pinned lock → build. Nothing compiles before approval (C4, D2). Scaffold refresh eframe 0.32 → 0.37 settled here.
-- **shellcheck:** RESOLVED 2026-12-30 — installed (0.12.0, brew via `ujust bazzite-cli`); first gate run triaged in PROGRESS.md; code fixes queued for after the B.0 audit.
+- **shellcheck:** RESOLVED 2026-12-30 — installed (0.12.0, brew via `ujust bazzite-cli`); first gate run triaged in PROGRESS.md; six real findings fixed, all scripts lint-clean.

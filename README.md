@@ -70,7 +70,7 @@ Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
 
 ## Tests
 
-`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, and the `--json` schemas (61 assertions, 2026-12-30).
+`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, and the `--json` schemas (88 assertions, 2026-12-30). The suite passed a falsifiability audit (Phase B.0): 19 mutants injected, 11 under-guarded properties found, all killed by the strengthenings — see [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
 
 ## Safety
 

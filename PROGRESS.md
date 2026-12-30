@@ -1,16 +1,17 @@
 # PROGRESS — strata-dsh-corridor
 
-**Version:** v1 (2026-12-30) · **Tests:** 61/61 (`test-corridor.sh`, fake tree) · **Entry point:** [README.md](README.md)
+**Version:** v1 (2026-12-30) · **Tests:** 88/88 (`test-corridor.sh`, fake tree; B.0-strengthened) · **Entry point:** [README.md](README.md)
 
 ## Current state (verified 2026-12-30 ~03:00 AST, this machine)
 
 | Item | State |
 |---|---|
-| Toolkit: `list` / `status` / `apply` / `revert` / `snapshot` / `watch` + `--json` | complete, committed, 61/61 tested |
+| Toolkit: `list` / `status` / `apply` / `revert` / `snapshot` / `watch` + `--json` | complete, committed, 88/88 tested |
 | Live corridor | ALIGNED — wall 262,144 = believed 262,144; ratio 0.75; output cap 32,768; KV automatic (resolves INT8); instance `1b3a2642-0c0f…` |
 | Pressure compaction | **validated live end-to-end**: fired under the 0.75 policy (session events seq 742/743/745); engine prompt dropped 224,807 → 56,297 tokens (engine log, 2026-12-30 ~03:00) |
 | GUI | **route decided: Path A — egui/eframe in Rust** (D2; ARCHITECTURE.md §6); dormant scaffold in `gui/` (eframe 0.32, never compiled; refresh to 0.37 during vetting) |
 | Baselines | shipped known-good (`shipped/known-good.env`) + captured `pristine` (git-tagged, commit aabd17a) |
+| Quality gates | shellcheck clean on all three scripts; B.0 falsifiability audit complete — 19 mutants, 11 survivors, all 11 killed by the strengthened suite ([docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md)) |
 
 ## Tonight (2026-12-29/30 session) — what happened
 
@@ -28,6 +29,10 @@
 4. `python3-pyqt6` 6.12.1-1.fc45 confirmed to exist (user ran `dnf info`) — Path B was feasible but not chosen.
 5. Flowing-prose writing style adopted and made durable (README "Writing style" section); all seven docs reflowed, tables and code blocks verified byte-identical against the prior state (commit `41974b7`). Published git history left untouched per the convention.
 6. `shellcheck` 0.12.0 installed (brew, via `ujust bazzite-cli`) — the D7 bash gate is unblocked. First run over the toolkit triaged 38 findings into 6 real — dead `PROFILE_FILE` assignment (`strata-dsh-corridor.sh:103`), dead locals `risk`/`w` in `cmd_list` (`:256`), a printf with 9 format specifiers but 8 arguments in the `list` header (`:255`), a pipefail `grep -q` race in the revert pristine-tag check (`:535`), `local`-declaration masking a return value (`:546`), and a missing shell directive in `lib/corridor-common.sh` — plus ~32 false positives or deliberate idioms (the multi-empty-assignment declarations at `:55–59`, cross-file palette vars, `&&`/`||` patterns in the test harness). Code fixes are queued for after the B.0 audit lands, so the files the audit reads stay frozen. Also present now: `jq`, `yq`. `cargo-deny`/`cargo-vet` are not installed — a Phase-D concern, network-gated like the rest of the vetting protocol.
+
+7. Phase B.0 complete end-to-end: falsifiability audit (19 mutants → 8 killed, 11 survived; no lying tests found) + all 12 worklist strengthenings implemented (+27 assertions → **88/88**); every survivor re-run against the strengthened suite and killed, M4a documented as hand-verified instead (untestable in a single-threaded tree). Verdicts: [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
+8. The six real shellcheck findings fixed; CLI, lib, and suite are lint-clean (shellcheck 0.12.0).
+9. User observation recorded (RUNBOOK "Concurrent sessions and subagents"): the main session's fill stays still while a background subagent's Strata-side count climbs — expected (separate contexts), but whether subagent sessions inherit the managed compaction policy is **unverified**; watch a long-running subagent cross ~196K without compacting. Queued for Phase B: classify the `#2090` variants (informational chunk-loan vs fatal no-chunk-fits) so `status` distinguishes harmless from actionable engine warnings.
 
 ## Decided — GUI route: Path A, egui/eframe in Rust (2026-12-30 daytime)
 
@@ -48,8 +53,8 @@ User context that shapes the choice: non-programmer, quality-conscious, security
 
 1. Read this file, then the [README.md](README.md) documentation index.
 2. Re-verify live state: `bash strata-dsh-corridor.sh status 256k-corridor --json` — expect `ALIGNED`. Numbers may legitimately differ if the user changed Strata/Cherry Studio since; `status` names the drifting knob.
-3. `bash test-corridor.sh` → expect 61/61 before committing anything.
-4. Route is decided (Path A — egui/Rust; DECISIONS.md D2). Next per [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9: **Phase B.0** falsifiability audit of the bash suite (no downloads) → **Phase B** facts extraction → **Phase C** gates → **Phase D** the egui GUI.
+3. `bash test-corridor.sh` → expect 88/88 before committing anything.
+4. Route is decided (Path A — egui/Rust; DECISIONS.md D2). Phase B.0 ✅ done (docs/FALSIFIABILITY.md). Next per [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9: **Phase B** facts extraction (model + environment facts, including `#2090` variant classification and the subagent policy-inheritance check) → **Phase C** gates (`gates.toml` + ratchet floors per ARCHITECTURE §7) → **Phase D** the egui GUI.
 5. **Phase D (egui GUI):** follow D2's vetting protocol steps 1–4 *before any compile* — fetch from upstream `emilk/egui`, audit build-script/network/FFI, user review, `cargo vendor` + pinned lock, then build. Refresh the `gui/` scaffold (eframe 0.32 → 0.37) during vetting. Packaging: AppImage via `appimagetool` (`/usr/local/bin`), CiteWell convention (`dist/<Name>-x86_64.AppImage` + `.sha256`).
 
 ## Key numbers (measured 2026-12-30, this machine, conditions labeled)
@@ -63,7 +68,7 @@ User context that shapes the choice: non-programmer, quality-conscious, security
 | Decode speed, 131K vs 256K window | 80–93 tok/s in both | engine log prompts 2026-12-30 (full evidence: [docs/QUALITY.md](docs/QUALITY.md)) |
 | VRAM free at request start | 482 MiB @131K (reserve 512) · 873 MiB @256K (reserve 896) | engine log WARNING lines — both below reserve |
 | eframe 0.32.3 dependency tree | 396 packages | `gui/Cargo.lock` ≡ `disk-migration/automation/gui/Cargo.lock` (package-name sets identical modulo feature diffs) |
-| Test assertions | 61 | `test-corridor.sh`, fake tree, 2026-12-30 |
+| Test assertions | 88 | `test-corridor.sh`, fake tree; B.0-strengthened (11/11 mutants killed), 2026-12-30 |
 | Ports | 47831 serving API (`n_ctx` ground truth) · 18500 Strata UI · 39105 Cherry Studio API · 47832 no public routes | probed 2026-12-30 |
 | Host toolchain inventory | `rustup`, `gcc`/`binutils`, `zsync`, `pillow`, `zstd`, X11 runtime libs present — toolchain is not a blocker for either GUI route | `My_AI_Tools/Brew_and_Casks_list.md` (regenerate with `list_Brew_and_Cask.sh`, 2026-12-30) |
 
