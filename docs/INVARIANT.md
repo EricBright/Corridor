@@ -70,3 +70,5 @@ Strata's own endpoint exposes it), and the injected provider config lives where
 the gateway app puts it at launch. So `status` **verifies** the believed window
 and output cap from the session log and names the knob when they drift; it
 never writes them.
+
+*For the full documentation index, see [README.md](../README.md).*

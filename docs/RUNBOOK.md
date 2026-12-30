@@ -64,3 +64,5 @@ poll, and prints a fresh verdict. Every `apply`/`revert` backs up first into
   but still want the verification and the DSH-side policy written.
 - **Experimental profiles and FP16 KV at ≥256K** need `--i-know-risks`; read
   the profile's comment block first (VRAM and `#2090` exposure).
+
+*For the full documentation index, see [README.md](../README.md).*

@@ -182,6 +182,10 @@ diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev
   || { fail=$((fail+1)); printf '  FAIL  --verify-only modified instance\n'; }
 
 # ---------------------------------------------------------------- 5. full apply
+# sleep so the instance write lands in a different second than the tree's
+# creation write: the stale-mtime race (our own edit write moving the mtime
+# before the KV write re-checks it) is otherwise timing-dependent.
+sleep 1
 t "apply (full) succeeds" 0 apply 256k-corridor --skip-poll
 [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]] \
   && { pass=$((pass+1)); printf '  ok    instance --max-context now 262144\n'; } \
@@ -196,6 +200,8 @@ n=$(grep -c "strata-dsh-corridor:managed begin" "$ROOT/dsh/profiles/web/cordis.p
 ngrep "automatic profile omits the --kv flag" '[-][-]kv' "$ROOT/strata/native-instances/inst-1.json"
 run status
 agrep "status reports context memory line" "context memory" "$OUT"
+# same race guarantee for the KV re-add path
+sleep 1
 t "apply kv-int8 writes the verified token" 0 apply kv-int8 --skip-poll
 agrep "instance now carries --kv int8" '"--kv", "int8"' "$ROOT/strata/native-instances/inst-1.json"
 t "fp16 KV at 256K refused without --i-know-risks" 1 apply kv-fp16 --skip-poll

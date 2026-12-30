@@ -60,3 +60,5 @@ matters mainly as the lever that makes a bigger window *survive* (K8/V4 at
   the first heavy requests.
 - **Never:** FP16 KV at ≥256K without understanding the VRAM warning, or Q4 KV
   for quality-focused work.
+
+*For the full documentation index, see [README.md](../README.md).*

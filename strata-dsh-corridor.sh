@@ -473,6 +473,9 @@ cmd_apply() { # cmd_apply <profile> [--dry-run] [--verify-only] [--skip-poll] [-
   if [[ -n "$inst" && $verify_only -eq 0 ]]; then
     if edit_instance_max_context "$inst" "$PF_W" "$m1"; then
       c_ok "instance file updated: --max-context $PF_W"
+      # our own write just moved the mtime; re-arm the guard so the KV write
+      # below is not refused as a "concurrent edit" (stale-mtime race)
+      m1=$(mtime_of "$inst")
       apply_kv_mode "$inst" "$m1"
     fi
   elif [[ -n "$inst" ]]; then
@@ -565,6 +568,7 @@ cmd_revert() { # cmd_revert [--to <tag>] [--verify-only] [--skip-poll]
     elif [[ $verify_only -eq 0 ]]; then
       if edit_instance_max_context "$inst" "$PF_W" "$m1"; then
         c_ok "instance file set to --max-context $PF_W"
+        m1=$(mtime_of "$inst")   # re-arm: our own write moved the mtime
         apply_kv_mode "$inst" "$m1"
       fi
     else

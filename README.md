@@ -38,8 +38,8 @@ each option (compaction churn, attention dilution, KV precision) is in
 
 | command | what it does |
 |---|---|
-| `list` | profiles + gate math + quality notes + compaction-cadence estimate |
-| `status [profile]` | live verdict: engine wall (`:47831`), DSH believed window (session log), output cap, compaction ratio in the patch, KV mode + KV quality, engine warnings |
+| `list [--json]` | profiles + gate math + quality notes + compaction-cadence estimate |
+| `status [profile] [--json]` | live verdict: engine wall (`:47831`), DSH believed window (session log), output cap, compaction ratio in the patch, KV mode + KV quality, engine warnings |
 | `apply <profile> [flags]` | write compaction policy + Strata instance context/KV, verify both sides |
 | `revert [--to tag]` | restore a baseline (default `pristine`, else shipped known-good) |
 | `snapshot [tag]` | capture current patch + instance files as a git-tagged baseline |
@@ -48,6 +48,10 @@ each option (compaction churn, attention dilution, KV precision) is in
 Flags for `apply`/`revert`: `--dry-run` (plan only), `--verify-only` (never
 write Strata files), `--skip-poll` (don't wait for the reload),
 `--i-know-risks` (unlock experimental profiles and FP16 KV at ≥256K).
+
+`--json` emits the machine-readable contract the GUI consumes:
+`corridor-list/v1` and `corridor-status/v1` (schemas asserted by the test
+suite; `status --json` exits 1 on DRIFT).
 
 ## Profiles
 
@@ -98,7 +102,8 @@ Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
 `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes
 nothing, idempotent managed block, `--verify-only` leaves Strata alone,
 instance edits, KV token rules, drift/aligned verdicts, revert, experimental
-and gate refusals, snapshot, watch.
+and gate refusals, snapshot, watch, and the `--json` schemas (61 assertions,
+2026-12-30).
 
 ## Safety
 
@@ -106,5 +111,14 @@ Backups of every touched file land in `logs/backups/<timestamp>/` (gitignored).
 `set -uo pipefail`; refusals happen before any write; `--dry-run` prints the
 exact planned diff.
 
-Docs: [INVARIANT](docs/INVARIANT.md) · [RUNBOOK](docs/RUNBOOK.md) ·
-[QUALITY](docs/QUALITY.md)
+## Documentation index
+
+| File | Audience | Tier | Read it when | Purpose |
+|------|----------|------|--------------|---------|
+| README.md | Operator | always | starting any session | usage, commands, this index |
+| PROGRESS.md | Maintainer | always | starting any session | current state, open decisions, exact resume procedure |
+| docs/INVARIANT.md | Domain expert | on-demand | asking why the gate exists | the 2026-12-29/30 failure + invariant arithmetic |
+| docs/RUNBOOK.md | Operator | on-demand | status says DRIFT, or the engine choked | recovery playbook |
+| docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
+| docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D6 + dead ends |
+| gui/ | Maintainer | on-demand | resuming GUI work | dormant eframe scaffold; route open (PROGRESS.md) |
