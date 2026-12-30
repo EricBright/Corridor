@@ -31,13 +31,45 @@ CORRIDOR_DIR="$(dirname -- "$SCRIPT_PATH")"
 # shellcheck source=lib/corridor-common.sh
 source "$CORRIDOR_DIR/lib/corridor-common.sh"
 
-# ---------------------------------------------------------------- paths
-DSH_HOME="${CORRIDOR_DSH_HOME:-$HOME/.dsh}"
+# ---------------------------------------------------------------- config layers
+# Precedence: CORRIDOR_* env (tests) > user overrides (GUI/hand) > facts (repo defaults)
+FACTS_DIR="${CORRIDOR_FACTS_DIR:-$CORRIDOR_DIR/facts}"
+USER_OVERRIDES="${CORRIDOR_USER_OVERRIDES:-${XDG_CONFIG_HOME:-$HOME/.config}/strata-dsh-corridor/user-overrides.env}"
+
+# Layer 1: facts (repo-shipped defaults). Both files are required: the toolkit
+# refuses rather than guessing when a fact is missing.
+for _ff in environment.env models.env; do
+  [[ -f "$FACTS_DIR/$_ff" ]] || c_die "facts/$_ff not found — the toolkit cannot run without its facts layer"
+done
+# shellcheck source=/dev/null
+source "$FACTS_DIR/environment.env"
+# shellcheck source=/dev/null
+source "$FACTS_DIR/models.env"
+# Every variable the code consumes must be present after sourcing (overrides can
+# only add or replace, never unset, so checking here covers the whole chain).
+for _v in MODELS_URL STRATA_INSTALL DSH_HOME STRATA_DATA ENGINE_LOG_PATTERN \
+          SESSION_LOG_PATTERNS ENGINE_WARN_PATTERN WATCH_PATTERN STRATA_DROPDOWN_VALUES \
+          SIGNATURE_2090_FATAL SIGNATURE_2090_INFO \
+          KV_QUALITY_AUTOMATIC KV_QUALITY_INT8 KV_QUALITY_FP16 KV_QUALITY_FP8 \
+          KV_QUALITY_K8V4 KV_QUALITY_Q4; do
+  [[ -n "${!_v:-}" ]] || c_die "facts layer missing required variable: $_v"
+done
+unset _ff _v
+
+# Layer 2: user overrides (written by the GUI or by hand; survives repo moves)
+if [[ -f "$USER_OVERRIDES" ]]; then
+  # shellcheck source=/dev/null
+  source "$USER_OVERRIDES"
+fi
+
+# Layer 3: CORRIDOR_* env overrides (test hook; highest precedence)
+# The facts/overrides above set the defaults; CORRIDOR_* wins if set.
+DSH_HOME="${CORRIDOR_DSH_HOME:-$DSH_HOME}"
 PATCH_FILE="${CORRIDOR_PATCH_FILE:-$DSH_HOME/profiles/web/cordis.patch.yml}"
-STRATA_DATA="${CORRIDOR_STRATA_DATA:-$HOME/.strata}"
+STRATA_DATA="${CORRIDOR_STRATA_DATA:-$STRATA_DATA}"
 INSTANCES_DIR="${CORRIDOR_INSTANCES_DIR:-$STRATA_DATA/data/native-instances}"
-STRATA_INSTALL="${CORRIDOR_STRATA_INSTALL:-$HOME/.local/share/strata/install}"
-MODELS_URL="${CORRIDOR_MODELS_URL:-http://127.0.0.1:47831/v1/models}"
+STRATA_INSTALL="${CORRIDOR_STRATA_INSTALL:-$STRATA_INSTALL}"
+MODELS_URL="${CORRIDOR_MODELS_URL:-$MODELS_URL}"
 MODELS_JSON="${CORRIDOR_MODELS_JSON:-}"
 SESSION_LOG="${CORRIDOR_SESSION_LOG:-}"
 ENGINE_LOG="${CORRIDOR_ENGINE_LOG:-}"
@@ -104,7 +136,7 @@ load_profile() { # load_profile <name|path.env>
 
 gate_check() { # sets TRIGGER CAP MARGIN_LEFT ROOM; returns 0 when the profile is coherent
   local ok=1
-  is_dropdown_value "$PF_W" || { c_err "STRATA_CONTEXT=$PF_W is not one of Strata's dropdown values (8K..1M)"; ok=0; }
+  is_dropdown_value "$PF_W" || { c_err "STRATA_CONTEXT=$PF_W is not one of Strata's dropdown values (see STRATA_DROPDOWN_VALUES in the facts layer)"; ok=0; }
   [[ "$PF_DSH_W" == "$PF_W" ]] || { c_err "DSH_CONTEXT_WINDOW ($PF_DSH_W) must equal STRATA_CONTEXT ($PF_W)"; ok=0; }
   awk -v r="$PF_RATIO" 'BEGIN{exit !(r>0 && r<=1)}' || { c_err "COMPACTION_RATIO=$PF_RATIO outside (0,1]"; ok=0; }
   [[ "$PF_HEADROOM" =~ ^[0-9]+$ ]] || { c_err "COMPACTION_HEADROOM must be a non-negative integer"; ok=0; }
@@ -150,8 +182,14 @@ write_block() { # write_block <tmpfile-with-block>  (idempotent marker replaceme
 
 discover_session_log() {
   [[ -n "$SESSION_LOG" && -f "$SESSION_LOG" ]] && { printf '%s' "$SESSION_LOG"; return 0; }
-  local f
-  f=$(find "$DSH_HOME/sessions" -type f \( -name 'session.v4.jsonl.zstd' -o -name 'session.jsonl.zstd' -o -name 'session.v4.jsonl' \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+  # Filename patterns come from facts (SESSION_LOG_PATTERNS, space-separated);
+  # DSH's naming has changed across versions, so the list carries the variants.
+  local f names=() p
+  for p in ${SESSION_LOG_PATTERNS:-}; do
+    (( ${#names[@]} )) && names+=(-o)
+    names+=(-name "$p")
+  done
+  f=$(find "$DSH_HOME/sessions" -type f \( "${names[@]}" \) -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
   printf '%s' "$f"
 }
 
@@ -166,10 +204,11 @@ discover_engine_log() {
   local id short
   id=$(json_field "$(fetch_models_json)" id) || return 1
   short="${id##*:}"
+  # The facts pattern is a generic glob (strata-*.log); the model suffix narrows it.
   # `ls -t` is the concise mtime-sort idiom for "latest engine log"; the glob is
-  # tool-generated (strata-<model-suffix>.log), so ls's parsing pitfalls cannot bite here.
+  # tool-generated, so ls's parsing pitfalls cannot bite here.
   # shellcheck disable=SC2012
-  ls -t "$STRATA_INSTALL"/strata-"$short".log 2>/dev/null | head -1
+  ls -t "$STRATA_INSTALL"/"${ENGINE_LOG_PATTERN//\*/$short}" 2>/dev/null | head -1
 }
 
 find_instance_file() { # → path of the instance serving the profile model, or empty
@@ -334,9 +373,25 @@ cmd_status() { # cmd_status [profile] [--json]
         "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
         "$gate_json")
     fi
-    local warn_json="[]"
+    local warn_json="[]" warn_classes='{"fatal":0,"informational":0,"other":0}'
     if [[ -n "$elog" && -f "$elog" ]]; then
-      warn_json=$(grep -aE 'WARNING|#2090|expert slots resident|engine exited' "$elog" 2>/dev/null | tail -3 | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin]))' 2>/dev/null) || warn_json="[]"
+      # The displayed window is the latest three matching lines; the class counts
+      # cover the same window, so the numbers always describe the array shown.
+      # Signatures come from facts: fatal = request stuck (act), informational =
+      # the slot manager adapting (no action), other = unrecognized (not blessed).
+      local -a wlines=()
+      mapfile -t wlines < <(grep -aE "$ENGINE_WARN_PATTERN" "$elog" 2>/dev/null | tail -3)
+      if (( ${#wlines[@]} > 0 )); then
+        warn_json=$(printf '%s\n' "${wlines[@]}" | python3 -c 'import sys,json; print(json.dumps([l.rstrip() for l in sys.stdin]))' 2>/dev/null) || warn_json="[]"
+        local nf=0 ni=0 no=0 wl
+        for wl in "${wlines[@]}"; do
+          if [[ "$wl" =~ $SIGNATURE_2090_FATAL ]]; then nf=$((nf + 1))
+          elif [[ "$wl" =~ $SIGNATURE_2090_INFO ]]; then ni=$((ni + 1))
+          else no=$((no + 1))
+          fi
+        done
+        warn_classes=$(printf '{"fatal":%d,"informational":%d,"other":%d}' "$nf" "$ni" "$no")
+      fi
     fi
     # Verdict mirrors the human branch's conditions exactly:
     #   wall != believed, gate failure, wall != profile window, ratio mismatch -> DRIFT.
@@ -361,10 +416,10 @@ cmd_status() { # cmd_status [profile] [--json]
     local reasons_json="[]" warnings_json="[]"
     reasons_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${drift_reasons[@]+"${drift_reasons[@]}"} 2>/dev/null) || reasons_json="[]"
     warnings_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${soft_warnings[@]+"${soft_warnings[@]}"} 2>/dev/null) || warnings_json="[]"
-    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s}\n' \
+    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s,"engine_warning_classes":%s}\n' \
       "${wall:-null}" "${believed:-null}" "${maxtok:-null}" "${ratio_patch:-null}" \
       "${mid:-}" "$kv_cur" "$(kv_quality_text "$kv_cur")" "$prof_json" \
-      "$verdict" "$reasons_json" "$warnings_json" "$warn_json"
+      "$verdict" "$reasons_json" "$warnings_json" "$warn_json" "$warn_classes"
     if [[ "$verdict" == "DRIFT" ]]; then return 1; fi
     return 0
   fi
@@ -399,10 +454,15 @@ cmd_status() { # cmd_status [profile] [--json]
   fi
   if [[ -n "$elog" && -f "$elog" ]]; then
     local warn
-    warn=$(grep -aE 'WARNING|#2090|expert slots resident|engine exited' "$elog" 2>/dev/null | tail -3)
+    warn=$(grep -aE "$ENGINE_WARN_PATTERN" "$elog" 2>/dev/null | tail -3)
     if [[ -n "$warn" ]]; then
       printf '\n  %sengine log warnings (latest):%s\n' "$C_DIM" "$C_RST"
       printf '%s\n' "$warn" | sed 's/^/    /' | cut -c1-160
+      # The fatal signature is the one that means the request is stuck; the
+      # informational variants are the slot manager adapting. Say which we saw.
+      if grep -aqE "$SIGNATURE_2090_FATAL" <<< "$warn"; then
+        printf '    %sFATAL #2090 above — the request is stuck; see RUNBOOK.%s\n' "$C_RED" "$C_RST"
+      fi
     fi
   fi
   c_hr
@@ -600,7 +660,7 @@ cmd_watch() { # cmd_watch [seconds]
   tail -n 0 -F "$f" 2>/dev/null | grep --line-buffered -aE '"request/context"|"compaction/' > "$o1" &
   p1=$!
   if [[ -n "$e" && -f "$e" ]]; then
-    tail -n 0 -F "$e" 2>/dev/null | grep --line-buffered -aE '#2090|VRAM free|expert slots resident|engine exited' > "$o2" &
+    tail -n 0 -F "$e" 2>/dev/null | grep --line-buffered -aE "$WATCH_PATTERN" > "$o2" &
     p2=$!
   else
     p2=""
@@ -644,11 +704,16 @@ $(printf '%s' "${C_BLD}strata-dsh-corridor${C_RST}") — switch Strata↔DSH con
     --skip-poll      do not wait for the engine reload
     --i-know-risks   unlock experimental profiles
 
-  env overrides (tests): CORRIDOR_DSH_HOME, CORRIDOR_PATCH_FILE, CORRIDOR_STRATA_DATA,
-    CORRIDOR_STRATA_INSTALL, CORRIDOR_MODELS_JSON, CORRIDOR_MODELS_URL,
-    CORRIDOR_SESSION_LOG, CORRIDOR_ENGINE_LOG, CORRIDOR_PROFILES_DIR,
-    CORRIDOR_POLL_SECS, CORRIDOR_NO_GIT, CORRIDOR_BASELINE_DIR, CORRIDOR_LOG_DIR,
-    CORRIDOR_INSTANCES_DIR
+  config layers (highest precedence first):
+    1. CORRIDOR_* env overrides (tests): CORRIDOR_DSH_HOME, CORRIDOR_PATCH_FILE,
+       CORRIDOR_STRATA_DATA, CORRIDOR_STRATA_INSTALL, CORRIDOR_MODELS_JSON,
+       CORRIDOR_MODELS_URL, CORRIDOR_SESSION_LOG, CORRIDOR_ENGINE_LOG,
+       CORRIDOR_PROFILES_DIR, CORRIDOR_POLL_SECS, CORRIDOR_NO_GIT,
+       CORRIDOR_BASELINE_DIR, CORRIDOR_LOG_DIR, CORRIDOR_INSTANCES_DIR,
+       CORRIDOR_FACTS_DIR, CORRIDOR_USER_OVERRIDES
+    2. user overrides file: ~/.config/strata-dsh-corridor/user-overrides.env
+       (written by the GUI or by hand; holds this machine's paths, ports, logs)
+    3. facts/*.env in the repo (generic defaults; the app stays host-agnostic)
 
   profiles may declare KV_MODE: automatic|int8 are verified writable on this
   machine (automatic = omit --kv, Strata resolves INT8); fp16/fp8/q4/k8-v4 are

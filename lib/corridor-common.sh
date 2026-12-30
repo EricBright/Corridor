@@ -42,12 +42,12 @@ cat_log() {
 # ---------------------------------------------------------------- models API
 
 # fetch_models_json — the engine's ground truth. Tests point CORRIDOR_MODELS_JSON
-# at a file; live runs curl the serving endpoint.
+# at a file; live runs curl the serving endpoint (MODELS_URL from facts/overrides).
 fetch_models_json() {
   if [[ -n "${MODELS_JSON:-}" && -f "${MODELS_JSON:-}" ]]; then
     cat "$MODELS_JSON"
   else
-    curl -s -m "${CURL_TIMEOUT:-5}" "${MODELS_URL:-http://127.0.0.1:47831/v1/models}" 2>/dev/null
+    curl -s -m "${CURL_TIMEOUT:-5}" "${MODELS_URL:-}" 2>/dev/null
   fi
 }
 
@@ -68,25 +68,30 @@ trigger_for() {
 }
 
 # is_dropdown_value <W> → 0 if W is one of Strata's conversation-context options
+# (values from facts/environment.env: STRATA_DROPDOWN_VALUES)
 is_dropdown_value() {
-  case "$1" in
-    8192|32768|65536|131072|262144|524288|1048576) return 0 ;;
-    *) return 1 ;;
-  esac
+  local v
+  for v in ${STRATA_DROPDOWN_VALUES:-}; do
+    [[ "$1" == "$v" ]] && return 0
+  done
+  return 1
 }
 
 # kv_quality_text <token|automatic> → relative quality sentence for display.
-# Per-token quality is unaffected by WHERE experts/KV live (same weights, same
-# math); KV precision is a mild attention-approximation axis, and the hard
-# quality failure is a crash, not a slower token.
+# Text from facts/models.env (KV_QUALITY_* variables). Per-token quality is
+# unaffected by WHERE experts/KV live (same weights, same math); KV precision
+# is a mild attention-approximation axis, and the hard quality failure is a
+# crash, not a slower token.
+# The KV_QUALITY_* variables are required facts (the CLI refuses without them);
+# no in-code fallbacks, so no fact lives in two layers.
 kv_quality_text() {
   case "$1" in
-    automatic) echo "baseline — Strata resolves INT8 (near-lossless KV)" ;;
-    int8)      echo "baseline — near-lossless KV quantization" ;;
-    fp16)      echo "ceiling — best KV fidelity, ~int8 in practice; doubles cache bytes" ;;
-    fp8)       echo "≈int8 quality at int8-sized bytes" ;;
-    k8-v4)     echo "mild V-cache approximation; cost grows with length; frees ~25% KV bytes" ;;
-    q4)        echo "visible quality loss on long contexts — stability escape only" ;;
+    automatic) echo "$KV_QUALITY_AUTOMATIC" ;;
+    int8)      echo "$KV_QUALITY_INT8" ;;
+    fp16)      echo "$KV_QUALITY_FP16" ;;
+    fp8)       echo "$KV_QUALITY_FP8" ;;
+    k8-v4)     echo "$KV_QUALITY_K8V4" ;;
+    q4)        echo "$KV_QUALITY_Q4" ;;
     *)         echo "unknown KV token ($1)" ;;
   esac
 }

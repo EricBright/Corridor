@@ -210,6 +210,10 @@ export CORRIDOR_BASELINE_DIR="$ROOT/baseline"
 export CORRIDOR_LOG_DIR="$ROOT/logs"
 export CORRIDOR_POLL_SECS=2
 export CORRIDOR_NO_GIT=1
+# Hermeticity: pin the user-overrides layer at a nonexistent path so a real
+# ~/.config/strata-dsh-corridor/user-overrides.env on the host can never leak
+# into the suite. Section 12 points it at deliberate fixtures per-test.
+export CORRIDOR_USER_OVERRIDES="$ROOT/no-such-user-overrides.env"
 
 # ---------------------------------------------------------------- harness
 pass=0; fail=0; OUT="$ROOT/out.txt"
@@ -528,6 +532,87 @@ jchk "list --json bad-window refused" "[p['gate_ok'] for p in d['profiles'] if p
 jchk "list --json 256k trigger"       "[p['trigger'] for p in d['profiles'] if p['name']=='256k-corridor'][0]" "196608"
 jchk "list --json bind-headroom trigger (headroom leg binds)" "[p['trigger'] for p in d['profiles'] if p['name']=='bind-headroom'][0]" "114688"
 jchk "list --json quality text present" "len([p for p in d['profiles'] if p.get('quality')]) > 0" "True"
+
+# ---------------------------------------------------------------- 12. config layers + #2090 classification
+# The chain is facts (repo defaults) → user overrides (~/.config/...) → CORRIDOR_*
+# env. Default runs above all pin CORRIDOR_USER_OVERRIDES at a nonexistent path,
+# so these tests exercise each layer deliberately instead of by accident.
+
+# 12a. Missing facts layer: clear refusal, never a guess.
+mkdir -p "$ROOT/no-facts"
+if CORRIDOR_FACTS_DIR="$ROOT/no-facts" bash "$SCRIPT" list > "$OUT" 2>&1; then
+  bad "missing facts layer refuses (rc=0 want nonzero)"
+else
+  ok "missing facts layer refuses"
+fi
+agrep "missing facts names the layer" "facts layer" "$OUT"
+
+# 12b. User overrides beat facts: the overrides file rewrites a KV quality text.
+printf "KV_QUALITY_AUTOMATIC='OVERRIDDEN-TEXT'\n" > "$ROOT/overrides.env"
+if CORRIDOR_USER_OVERRIDES="$ROOT/overrides.env" bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1; then
+  ok "user-overrides status run exits 0"
+else
+  bad "user-overrides status run failed"
+fi
+jchk "user overrides beat facts (kv_quality)" "d['kv_quality']" "OVERRIDDEN-TEXT"
+
+# 12c. Env beats user overrides: the overrides file points DSH_HOME at a bogus
+# tree; CORRIDOR_DSH_HOME must win. CORRIDOR_PATCH_FILE is unset inside the
+# subshell so the patch location derives from DSH_HOME — the observable
+# consequence. If the overrides file leaked past the env layer, the patch file
+# would be missing and the verdict would DRIFT.
+printf 'DSH_HOME="%s/bogus-dsh"\n' "$ROOT" > "$ROOT/overrides2.env"
+out12c=$( unset CORRIDOR_PATCH_FILE
+          CORRIDOR_USER_OVERRIDES="$ROOT/overrides2.env" bash "$SCRIPT" status 256k-corridor --json 2>/dev/null )
+rc12c=$?
+if (( rc12c == 0 )) && [[ "$out12c" == *'"verdict":"ALIGNED"'* ]]; then
+  ok "env beats user overrides (CORRIDOR_DSH_HOME wins over overrides DSH_HOME)"
+else
+  bad "env beats user overrides (rc=$rc12c — overrides file leaked past the env layer?)"
+fi
+
+# 12d. Dropdown values come from facts: mutate a copy of the facts (drop 262144
+# and above); 256k-corridor must then fail the gate. Kills a hardcoded dropdown.
+# GNU cp -r onto a nonexistent destination copies the directory itself, which is
+# what the test needs; a different semantic would fail the jchk assertions below
+# loudly, never silently.
+# shellcheck disable=SC2336
+cp -r "$HERE/facts" "$ROOT/facts-mutated"
+sed -i "s/^STRATA_DROPDOWN_VALUES=.*/STRATA_DROPDOWN_VALUES='8192 32768 65536 131072'/" "$ROOT/facts-mutated/environment.env"
+# stderr goes to err.txt, not $OUT: cmd_list prints gate refusals via c_err
+# even in JSON mode, and the JSON contract is stdout-only (same split runj uses).
+CORRIDOR_FACTS_DIR="$ROOT/facts-mutated" bash "$SCRIPT" list --json > "$OUT" 2>"$ROOT/err.txt"
+jchk "dropdown values come from facts (mutated facts refuse 262144)" \
+  "[p['gate_ok'] for p in d['profiles'] if p['name']=='256k-corridor'][0]" "False"
+
+# 12e. Default classification: the untouched fake log's expert-slots line is
+# neither fatal nor an adaptation note — it lands in "other", not blessed away.
+bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1
+jchk "default classes: expert-slots line is other" "d['engine_warning_classes']['other']" "1"
+jchk "default classes: nothing fatal"              "d['engine_warning_classes']['fatal']" "0"
+
+# 12f. #2090 classification: with a fatal and an informational line in the log
+# window, the class counts split them; the human branch flags the fatal.
+elog="$ROOT/install/strata-qwen4-35b-a3b-gsq-rco-q4_k_s.log"
+cp "$elog" "$elog.bak"
+cat >> "$elog" <<'EOF'
+strata serve: the loan for a chunk of 4096 tokens (988 slots) is larger than the auto chunk's (834 slots): starting it earlier (#2090)
+strata serve: prefill failed: no chunk of this request fits the slots that can be lent (#2090)
+EOF
+bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1
+jchk "engine_warning_classes: fatal counted"   "d['engine_warning_classes']['fatal']"         "1"
+jchk "engine_warning_classes: informational"   "d['engine_warning_classes']['informational']" "1"
+jchk "engine_warning_classes: other"           "d['engine_warning_classes']['other']"         "1"
+bash "$SCRIPT" status 256k-corridor > "$OUT" 2>&1
+agrep "human status flags the fatal #2090" "FATAL #2090" "$OUT"
+
+# 12g. Classification signatures come from facts: with SIGNATURE_2090_INFO
+# neutered in the mutated facts, the informational line falls into "other".
+sed -i "s/^SIGNATURE_2090_INFO=.*/SIGNATURE_2090_INFO='nomatch-signature'/" "$ROOT/facts-mutated/environment.env"
+CORRIDOR_FACTS_DIR="$ROOT/facts-mutated" bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1
+jchk "classification signatures come from facts (info neutered)" "d['engine_warning_classes']['informational']" "0"
+jchk "neutered INFO signature moves the line to other"           "d['engine_warning_classes']['other']"          "2"
+cp "$elog.bak" "$elog" && rm "$elog.bak"
 
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"
