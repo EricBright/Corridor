@@ -6,7 +6,7 @@
 # safety-critical behaviours are asserted:
 #
 #   1. list shows every profile with its gate verdict
-#   2. --dry-run writes nothing
+#   2. --dry-run writes nothing and prints its plan
 #   3. apply writes the managed compaction block (idempotently)
 #   4. apply --verify-only leaves Strata files untouched
 #   5. apply edits the instance file's --max-context
@@ -16,6 +16,16 @@
 #   9. a profile that fails the corridor gate is refused, not written
 #  10. snapshot captures a baseline; watch exits cleanly
 #  11. --json output is valid JSON with the documented schema (GUI contract)
+#  12. each corridor-gate leg refuses on its own (margin, room, dropdown)
+#  13. the headroom leg of the trigger formula actually binds
+#  14. UI-set KV tokens (fp8) are verified and warned about, never written
+#  15. apply backs up the pre-write state and captures the pristine baseline
+#  16. refusals (fp16 at >=256K) write nothing
+#  17. drift reasons are asserted in isolation (believed-window, patch ratio)
+#
+# Strengthened 2026-12-30 per docs/FALSIFIABILITY.md (Phase B.0 worklist):
+# the fixtures and assertions below were added so every mutant that survived
+# the audit is now killed by something specific.
 
 set -uo pipefail
 
@@ -49,8 +59,8 @@ EOF
 
 cat > "$ROOT/models.json" <<'EOF'
 {"object": "list", "data": [{"id": "f98dc23d-a975-4aa7-8536-baebdd8fbd08:qwen4-35b-a3b-gsq-rco-q4_k_s",
- "object": "model", "context_length": 131072,
- "meta": {"instanceId": "inst-1", "n_ctx": 131072}}]}
+  "object": "model", "context_length": 131072,
+  "meta": {"instanceId": "inst-1", "n_ctx": 131072}}]}
 EOF
 
 cat > "$ROOT/sessions/ws/sess1/session.v4.jsonl.zstd" <<'EOF'
@@ -76,8 +86,28 @@ MARGIN_FLOOR=16384
 KV_MODE=int8
 EOF
 
+# Ratio 0.8 (not 0.75) so kv-fp16's rendered managed block is byte-different
+# from every other fixture block: a refusal that writes anything must then
+# change the patch content, which is what the write-absence diff below checks.
+# The fp16 rule keys on KV_MODE + window only, and the gate still passes at
+# ratio 0.8 (trigger 209715, margin_left 19661 >= 16384).
 cat > "$ROOT/profiles/kv-fp16.env" <<'EOF'
 NAME=kv-fp16
+PROVIDER=p
+MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
+STRATA_CONTEXT=262144
+DSH_CONTEXT_WINDOW=262144
+COMPACTION_RATIO=0.8
+COMPACTION_HEADROOM=32768
+MAX_OUTPUT_TOKENS=32768
+MARGIN_FLOOR=16384
+KV_MODE=fp16
+EOF
+
+# KV fixture: fp8 is a UI-set token — apply must verify and warn, never write.
+# Same window/ratio as 256k-corridor so the patch ratio stays 0.75 downstream.
+cat > "$ROOT/profiles/kv-fp8.env" <<'EOF'
+NAME=kv-fp8
 PROVIDER=p
 MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
 STRATA_CONTEXT=262144
@@ -86,7 +116,8 @@ COMPACTION_RATIO=0.75
 COMPACTION_HEADROOM=32768
 MAX_OUTPUT_TOKENS=32768
 MARGIN_FLOOR=16384
-KV_MODE=fp16
+MIN_SUMMARY_TOKENS=16384
+KV_MODE=fp8
 EOF
 
 cat > "$ROOT/profiles/bad-margin.env" <<'EOF'
@@ -99,6 +130,71 @@ COMPACTION_RATIO=0.9
 COMPACTION_HEADROOM=4096
 MAX_OUTPUT_TOKENS=32768
 MARGIN_FLOOR=16384
+EOF
+
+# Gate fixture: fails ONLY the margin leg. trigger 98304 + output 32768 +
+# margin 16384 = 147456 > window 131072 (margin_left 0 < 16384), while the
+# room leg passes (room 32768 >= minsum 16384). bad-margin fails both legs,
+# so neither was exercised in isolation before this fixture existed.
+cat > "$ROOT/profiles/gate-margin.env" <<'EOF'
+NAME=gate-margin
+PROVIDER=p
+MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
+STRATA_CONTEXT=131072
+DSH_CONTEXT_WINDOW=131072
+COMPACTION_RATIO=0.75
+COMPACTION_HEADROOM=32768
+MAX_OUTPUT_TOKENS=32768
+MARGIN_FLOOR=16384
+MIN_SUMMARY_TOKENS=16384
+EOF
+
+# Gate fixture: fails ONLY the room leg. trigger 117964 → room 13108 < minsum
+# 16384, while the margin leg passes (margin_left 4916 >= 4096).
+cat > "$ROOT/profiles/gate-room.env" <<'EOF'
+NAME=gate-room
+PROVIDER=p
+MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
+STRATA_CONTEXT=131072
+DSH_CONTEXT_WINDOW=131072
+COMPACTION_RATIO=0.9
+COMPACTION_HEADROOM=4096
+MAX_OUTPUT_TOKENS=8192
+MARGIN_FLOOR=4096
+MIN_SUMMARY_TOKENS=16384
+EOF
+
+# Gate fixture: PASSES, and the headroom leg of the trigger formula binds:
+# trigger = 114688 (= W - headroom), NOT the ratio-leg value 117964. The room
+# sits exactly on the minsum boundary (16384 >= 16384). Every other profile in
+# the tree has W*ratio < W-headroom, so the headroom branch never ran.
+cat > "$ROOT/profiles/bind-headroom.env" <<'EOF'
+NAME=bind-headroom
+PROVIDER=p
+MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
+STRATA_CONTEXT=131072
+DSH_CONTEXT_WINDOW=131072
+COMPACTION_RATIO=0.9
+COMPACTION_HEADROOM=16384
+MAX_OUTPUT_TOKENS=4096
+MARGIN_FLOOR=8192
+MIN_SUMMARY_TOKENS=16384
+EOF
+
+# Gate fixture: STRATA_CONTEXT is not one of Strata's dropdown values. Every
+# other leg would pass (trigger 67232 + output 8192 + margin 8192 <= 100000,
+# room 32768 >= 8192) — only the dropdown check can refuse this one.
+cat > "$ROOT/profiles/bad-window.env" <<'EOF'
+NAME=bad-window
+PROVIDER=p
+MODEL_ID=prov:qwen4-35b-a3b-gsq-rco-q4_k_s
+STRATA_CONTEXT=100000
+DSH_CONTEXT_WINDOW=100000
+COMPACTION_RATIO=0.75
+COMPACTION_HEADROOM=32768
+MAX_OUTPUT_TOKENS=8192
+MARGIN_FLOOR=8192
+MIN_SUMMARY_TOKENS=8192
 EOF
 
 export CORRIDOR_DSH_HOME="$ROOT/dsh"
@@ -118,6 +214,9 @@ export CORRIDOR_NO_GIT=1
 # ---------------------------------------------------------------- harness
 pass=0; fail=0; OUT="$ROOT/out.txt"
 
+ok()  { pass=$((pass + 1)); printf '  ok    %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf '  FAIL  %s\n' "$1"; }
+
 run() { bash "$SCRIPT" "$@" > "$OUT" 2>&1; }
 
 t() { # t <desc> <expected rc> <args...>
@@ -125,9 +224,9 @@ t() { # t <desc> <expected rc> <args...>
   run "$@"
   local rc=$?
   if (( rc == want )); then
-    pass=$((pass + 1)); printf '  ok    %s\n' "$desc"
+    ok "$desc"
   else
-    fail=$((fail + 1)); printf '  FAIL  %s (rc=%s want=%s)\n' "$desc" "$rc" "$want"
+    bad "$desc (rc=$rc want=$want)"
     tail -8 "$OUT" | sed 's/^/        /'
   fi
 }
@@ -135,18 +234,18 @@ t() { # t <desc> <expected rc> <args...>
 agrep() { # agrep <desc> <pattern> <file>
   local desc="$1" pat="$2" f="$3"
   if grep -q "$pat" "$f"; then
-    pass=$((pass + 1)); printf '  ok    %s\n' "$desc"
+    ok "$desc"
   else
-    fail=$((fail + 1)); printf '  FAIL  %s (pattern absent: %s)\n' "$desc" "$pat"
+    bad "$desc (pattern absent: $pat)"
   fi
 }
 
 ngrep() { # ngrep <desc> <pattern> <file>
   local desc="$1" pat="$2" f="$3"
   if grep -q "$pat" "$f"; then
-    fail=$((fail + 1)); printf '  FAIL  %s (pattern present: %s)\n' "$desc" "$pat"
+    bad "$desc (pattern present: $pat)"
   else
-    pass=$((pass + 1)); printf '  ok    %s\n' "$desc"
+    ok "$desc"
   fi
 }
 
@@ -156,8 +255,17 @@ printf '%s\n' "test-corridor.sh — fake tree at $ROOT"
 printf '%s\n' ""
 
 # ---------------------------------------------------------------- 1. list
-t "list shows all three shipped profiles" 0 list
-agrep "list reports 256k-corridor gate ok" "256k-corridor" "$OUT"
+t "list exits 0" 0 list
+if grep -q "256k-corridor" "$OUT" && ! grep -q "256k-corridor.*REFUSED" "$OUT"; then
+  ok "list reports 256k-corridor gate ok"
+else
+  bad "list reports 256k-corridor gate ok"
+fi
+if grep -q "bad-window.*REFUSED" "$OUT"; then
+  ok "list refuses bad-window (invalid dropdown value)"
+else
+  bad "list refuses bad-window (invalid dropdown value)"
+fi
 agrep "list shows quality notes" "quality:" "$OUT"
 agrep "list shows compaction cadence" "cadence:" "$OUT"
 
@@ -165,21 +273,28 @@ agrep "list shows compaction cadence" "cadence:" "$OUT"
 cp "$ROOT/dsh/profiles/web/cordis.patch.yml" "$ROOT/back/patch.orig"
 cp "$ROOT/strata/native-instances/inst-1.json" "$ROOT/back/inst.orig"
 t "apply --dry-run succeeds" 0 apply 256k-corridor --dry-run --skip-poll
-diff -q "$ROOT/back/patch.orig" "$ROOT/dsh/profiles/web/cordis.patch.yml" >/dev/null \
-  && { pass=$((pass+1)); printf '  ok    dry-run left patch untouched\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  dry-run modified patch\n'; }
-diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev/null \
-  && { pass=$((pass+1)); printf '  ok    dry-run left instance untouched\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  dry-run modified instance\n'; }
+agrep "dry run prints its plan" "DRY RUN" "$OUT"
+if diff -q "$ROOT/back/patch.orig" "$ROOT/dsh/profiles/web/cordis.patch.yml" >/dev/null; then
+  ok "dry-run left patch untouched"
+else
+  bad "dry-run modified patch"
+fi
+if diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev/null; then
+  ok "dry-run left instance untouched"
+else
+  bad "dry-run modified instance"
+fi
 
 # ---------------------------------------------------------------- 3/4. verify-only apply
 t "apply --verify-only succeeds" 0 apply 256k-corridor --verify-only --skip-poll
 agrep "managed block written with ratio 0.75" "thresholdRatio: 0.75" "$ROOT/dsh/profiles/web/cordis.patch.yml"
 agrep "managed block keeps retainTail" "retainTail: true" "$ROOT/dsh/profiles/web/cordis.patch.yml"
 agrep "user's original patch entry survived" "ui-chat" "$ROOT/dsh/profiles/web/cordis.patch.yml"
-diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev/null \
-  && { pass=$((pass+1)); printf '  ok    --verify-only left instance untouched\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  --verify-only modified instance\n'; }
+if diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev/null; then
+  ok "--verify-only left instance untouched"
+else
+  bad "--verify-only modified instance"
+fi
 
 # ---------------------------------------------------------------- 5. full apply
 # sleep so the instance write lands in a different second than the tree's
@@ -187,14 +302,34 @@ diff -q "$ROOT/back/inst.orig" "$ROOT/strata/native-instances/inst-1.json" >/dev
 # before the KV write re-checks it) is otherwise timing-dependent.
 sleep 1
 t "apply (full) succeeds" 0 apply 256k-corridor --skip-poll
-[[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]] \
-  && { pass=$((pass+1)); printf '  ok    instance --max-context now 262144\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  instance --max-context = %s\n' "$(val "$ROOT/strata/native-instances/inst-1.json")"; }
+if [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]]; then
+  ok "instance --max-context now 262144"
+else
+  bad "instance --max-context = $(val "$ROOT/strata/native-instances/inst-1.json")"
+fi
+# the backup must hold the PRE-write state: instance still at its original 131072
+bdir=$(find "$ROOT/logs/backups" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)
+if [[ -n "$bdir" && -f "$bdir/cordis.patch.yml" && -f "$bdir/instances/inst-1.json" ]] \
+   && [[ "$(val "$bdir/instances/inst-1.json")" == "131072" ]]; then
+  ok "apply backed up the pre-write patch + instance (131072) first"
+else
+  bad "apply did not back up the pre-write patch + instance (131072)"
+fi
+# first apply must also capture the pristine baseline (revert's safety net)
+if [[ -f "$ROOT/baseline/pristine/cordis.patch.yml" && -f "$ROOT/baseline/pristine/instances/inst-1.json" ]] \
+   && [[ "$(val "$ROOT/baseline/pristine/instances/inst-1.json")" == "131072" ]]; then
+  ok "first apply captured the pristine baseline (instance 131072)"
+else
+  bad "first apply did not capture a pristine baseline"
+fi
 # idempotency: apply twice, block must appear exactly once
 run apply 256k-corridor --skip-poll
 n=$(grep -c "strata-dsh-corridor:managed begin" "$ROOT/dsh/profiles/web/cordis.patch.yml")
-(( n == 1 )) && { pass=$((pass+1)); printf '  ok    managed block idempotent (one copy)\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  managed block appears %s times\n' "$n"; }
+if (( n == 1 )); then
+  ok "managed block idempotent (one copy)"
+else
+  bad "managed block appears $n times"
+fi
 
 # ---------------------------------------------------------------- 5b. KV mode
 ngrep "automatic profile omits the --kv flag" '[-][-]kv' "$ROOT/strata/native-instances/inst-1.json"
@@ -204,8 +339,19 @@ agrep "status reports context memory line" "context memory" "$OUT"
 sleep 1
 t "apply kv-int8 writes the verified token" 0 apply kv-int8 --skip-poll
 agrep "instance now carries --kv int8" '"--kv", "int8"' "$ROOT/strata/native-instances/inst-1.json"
+# D4 rule: fp8 is a UI-set token — apply verifies and warns, never writes it
+t "apply kv-fp8 succeeds (warns, writes no KV)" 0 apply kv-fp8 --skip-poll
+agrep "instance keeps --kv int8 (fp8 not written)" '"--kv", "int8"' "$ROOT/strata/native-instances/inst-1.json"
+agrep "unverified KV token warned" "no token verified" "$OUT"
+# refusal must also write nothing (the 512k case below diffs its patch too)
+cp "$ROOT/dsh/profiles/web/cordis.patch.yml" "$ROOT/back/patch.pre-fp16"
 t "fp16 KV at 256K refused without --i-know-risks" 1 apply kv-fp16 --skip-poll
 agrep "refusal explains the memory doubling" "doubles cache memory" "$OUT"
+if diff -q "$ROOT/back/patch.pre-fp16" "$ROOT/dsh/profiles/web/cordis.patch.yml" >/dev/null; then
+  ok "fp16 refusal wrote nothing"
+else
+  bad "fp16 refusal modified patch"
+fi
 
 # ---------------------------------------------------------------- 6. status drift / aligned
 t "status reports DRIFT while wall (131072) != believed (262144)" 1 status 256k-corridor
@@ -223,18 +369,23 @@ print($1)
 jchk() { # jchk <desc> <expr> <expected>
   local got; got=$(jget "$2" 2>/dev/null)
   if [[ "$got" == "$3" ]]; then
-    pass=$((pass + 1)); printf '  ok    %s\n' "$1"
+    ok "$1"
   else
-    fail=$((fail + 1)); printf '  FAIL  %s (got=%s want=%s)\n' "$1" "$got" "$3"
+    bad "$1 (got=$got want=$3)"
   fi
 }
 runj status 256k-corridor --json
 rc=$?
-(( rc == 1 )) && { pass=$((pass+1)); printf '  ok    status --json exits 1 on DRIFT\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  status --json rc=%s want=1\n' "$rc"; }
-python3 -m json.tool "$OUT" >/dev/null 2>&1 \
-  && { pass=$((pass+1)); printf '  ok    status --json is valid JSON (stdout only)\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  status --json is not valid JSON\n'; }
+if (( rc == 1 )); then
+  ok "status --json exits 1 on DRIFT"
+else
+  bad "status --json rc=$rc want=1"
+fi
+if python3 -m json.tool "$OUT" >/dev/null 2>&1; then
+  ok "status --json is valid JSON (stdout only)"
+else
+  bad "status --json is not valid JSON"
+fi
 jchk "status --json schema"        "d['schema']"                    "corridor-status/v1"
 jchk "status --json verdict DRIFT" "d['verdict']"                   "DRIFT"
 jchk "status --json wall number"   "d['wall']"                      "131072"
@@ -256,40 +407,103 @@ agrep "aligned verdict shown" "ALIGNED" "$OUT"
 run status 256k-corridor
 agrep "status shows KV quality line" "KV quality" "$OUT"
 
+# ---------------------------------------------------------------- 6c. isolated drift reasons
+# Isolated drift state: wall == profile window == 262144, but DSH's last
+# logged request believes 196608. Only the wall!=believed reason can fire,
+# which pins the verdict (not just the message) to that mismatch — and proves
+# `believed` is read from the session log rather than hardcoded.
+python3 - "$ROOT/sessions/ws/sess1/session.v4.jsonl.zstd" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write(s.replace('"contextWindow": 262144', '"contextWindow": 196608'))
+PY
+runj status 256k-corridor --json
+rc=$?
+if (( rc == 1 )); then
+  ok "isolated wall!=believed drift: status --json exits 1"
+else
+  bad "isolated wall!=believed drift: status --json rc=$rc want=1"
+fi
+jchk "isolated drift verdict"                "d['verdict']"                                            "DRIFT"
+jchk "isolated drift believed read from log" "d['believed']"                                           "196608"
+jchk "isolated drift reason names the believed window" "any('DSH believes' in r for r in d['drift_reasons'])" "True"
+jchk "isolated drift has exactly one reason" "len(d['drift_reasons'])"                                 "1"
+# restore the log so the aligned-state contract tests below still hold
+python3 - "$ROOT/sessions/ws/sess1/session.v4.jsonl.zstd" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+open(p, "w").write(s.replace('"contextWindow": 196608', '"contextWindow": 262144'))
+PY
+
 # ---------------------------------------------------------------- 7. revert
 run apply 128k-stable --skip-poll
-[[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "131072" ]] \
-  && { pass=$((pass+1)); printf '  ok    128k-stable apply set 131072\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  128k-stable apply did not set 131072\n'; }
+if [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "131072" ]]; then
+  ok "128k-stable apply set 131072"
+else
+  bad "128k-stable apply did not set 131072"
+fi
+# Ratio-mismatch state: the patch now carries 128k-stable's 0.7 while the
+# profile asks for 0.75; wall and believed agree at 262144, so the ratio
+# reason is the ONLY one that can fire.
+runj status 256k-corridor --json
+rc=$?
+if (( rc == 1 )); then
+  ok "ratio mismatch: status --json exits 1"
+else
+  bad "ratio mismatch: status --json rc=$rc want=1"
+fi
+jchk "ratio mismatch verdict"                   "d['verdict']"                                            "DRIFT"
+jchk "ratio mismatch reason names the patch ratio" "any('patch ratio' in r for r in d['drift_reasons'])"  "True"
+jchk "ratio mismatch has exactly one reason"    "len(d['drift_reasons'])"                                 "1"
 t "revert to shipped succeeds" 0 revert --to shipped --skip-poll
 agrep "revert restored shipped ratio 0.75" "thresholdRatio: 0.75" "$ROOT/dsh/profiles/web/cordis.patch.yml"
-[[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]] \
-  && { pass=$((pass+1)); printf '  ok    revert restored instance 262144\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  revert left instance at %s\n' "$(val "$ROOT/strata/native-instances/inst-1.json")"; }
+if [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]]; then
+  ok "revert restored instance 262144"
+else
+  bad "revert left instance at $(val "$ROOT/strata/native-instances/inst-1.json")"
+fi
 
 # ---------------------------------------------------------------- 8. experimental gate
 cp "$ROOT/dsh/profiles/web/cordis.patch.yml" "$ROOT/back/patch.pre512"
 t "experimental profile refused without --i-know-risks" 1 apply 512k-experimental --skip-poll
-diff -q "$ROOT/back/patch.pre512" "$ROOT/dsh/profiles/web/cordis.patch.yml" >/dev/null \
-  && { pass=$((pass+1)); printf '  ok    refusal wrote nothing\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  refusal modified patch\n'; }
+if diff -q "$ROOT/back/patch.pre512" "$ROOT/dsh/profiles/web/cordis.patch.yml" >/dev/null; then
+  ok "refusal wrote nothing"
+else
+  bad "refusal modified patch"
+fi
 
-# ---------------------------------------------------------------- 9. bad profile
+# ---------------------------------------------------------------- 9. bad profiles
 t "gate-failing profile refused" 1 apply bad-margin --skip-poll
-agrep "refusal explains the gate" "gate" "$OUT"
+agrep "refusal explains the gate" "fails the corridor gate" "$OUT"
+
+# each gate leg must refuse on its own (bad-margin fails two legs at once, so
+# it could never tell us WHICH leg is load-bearing)
+t "margin-leg violator refused" 1 apply gate-margin --skip-poll
+agrep "refusal names the margin leg" "exceeds window" "$OUT"
+t "room-leg violator refused" 1 apply gate-room --skip-poll
+agrep "refusal names the room leg" "minSummaryTokens" "$OUT"
+t "invalid dropdown value refused" 1 apply bad-window --skip-poll
+agrep "refusal names the dropdown rule" "dropdown" "$OUT"
 
 # ---------------------------------------------------------------- 10. snapshot + watch
 t "snapshot captures baseline" 0 snapshot testtag
-[[ -f "$ROOT/baseline/testtag/cordis.patch.yml" ]] \
-  && { pass=$((pass+1)); printf '  ok    baseline file captured\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  baseline file missing\n'; }
+if [[ -f "$ROOT/baseline/testtag/cordis.patch.yml" ]]; then
+  ok "baseline file captured"
+else
+  bad "baseline file missing"
+fi
 t "watch exits cleanly with no events" 0 watch 1
 
 # ---------------------------------------------------------------- 11. JSON contract (aligned state, list)
 runj status 256k-corridor --json
 rc=$?
-(( rc == 0 )) && { pass=$((pass+1)); printf '  ok    status --json exits 0 on ALIGNED\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  status --json rc=%s want=0\n' "$rc"; }
+if (( rc == 0 )); then
+  ok "status --json exits 0 on ALIGNED"
+else
+  bad "status --json rc=$rc want=0"
+fi
 jchk "status --json schema (aligned)" "d['schema']"                    "corridor-status/v1"
 jchk "status --json verdict ALIGNED"  "d['verdict']"                   "ALIGNED"
 jchk "status --json wall"             "d['wall']"                      "262144"
@@ -300,13 +514,19 @@ jchk "status --json profile cadence"  "d['profile']['cadence']"        "156K"
 runj status --json
 jchk "status --json without profile is null" "d['profile'] is None"    "True"
 runj list --json
-python3 -m json.tool "$OUT" >/dev/null 2>&1 \
-  && { pass=$((pass+1)); printf '  ok    list --json is valid JSON\n'; } \
-  || { fail=$((fail+1)); printf '  FAIL  list --json is not valid JSON\n'; }
+if python3 -m json.tool "$OUT" >/dev/null 2>&1; then
+  ok "list --json is valid JSON"
+else
+  bad "list --json is not valid JSON"
+fi
 jchk "list --json schema"             "d['schema']"                    "corridor-list/v1"
-jchk "list --json profile count"      "len(d['profiles'])"             "6"
+jchk "list --json profile count"      "len(d['profiles'])"             "11"
 jchk "list --json bad-margin refused" "[p['gate_ok'] for p in d['profiles'] if p['name']=='bad-margin'][0]" "False"
+jchk "list --json gate-margin refused" "[p['gate_ok'] for p in d['profiles'] if p['name']=='gate-margin'][0]" "False"
+jchk "list --json gate-room refused"  "[p['gate_ok'] for p in d['profiles'] if p['name']=='gate-room'][0]" "False"
+jchk "list --json bad-window refused" "[p['gate_ok'] for p in d['profiles'] if p['name']=='bad-window'][0]" "False"
 jchk "list --json 256k trigger"       "[p['trigger'] for p in d['profiles'] if p['name']=='256k-corridor'][0]" "196608"
+jchk "list --json bind-headroom trigger (headroom leg binds)" "[p['trigger'] for p in d['profiles'] if p['name']=='bind-headroom'][0]" "114688"
 jchk "list --json quality text present" "len([p for p in d['profiles'] if p.get('quality')]) > 0" "True"
 
 printf '\n%s\n' "────────────────────────────────────────────"

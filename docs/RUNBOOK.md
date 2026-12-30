@@ -44,7 +44,7 @@ Revert restores the patch and instance files, re-does the Strata reload click po
 ## Known traps
 
 - **DSH restarts change injected numbers; patch changes do not.** Compaction policy hot-reloads (`patchReload: live`); provider contextWindow / output cap need a restart.
-- **The instance JSON can be clobbered** by a Strata UI edit landing between the tool's read and write; the mtime guard refuses in that case — re-run.
+- **The instance JSON can be clobbered** by a Strata UI edit landing between the tool's read and write; the mtime guard refuses in that case — re-run. The guard itself is verified by hand, not by the test suite: the fake tree is single-threaded, so no test can make the file change mid-write (docs/FALSIFIABILITY.md, mutant M4a and worklist item 11). The re-arm after our own write IS suite-covered (mutant M4b).
 - **`--verify-only`** exists for when you want to drive Strata's UI yourself but still want the verification and the DSH-side policy written.
 - **Experimental profiles and FP16 KV at ≥256K** need `--i-know-risks`; read the profile's comment block first (VRAM and `#2090` exposure).
 
