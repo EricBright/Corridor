@@ -388,7 +388,7 @@ fn args_of(label: &str) -> String {
 // ---------------------------------------------------------------- UI
 
 impl eframe::App for CorridorApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_results();
 
         // Auto-refresh every 5 s while idle.
@@ -398,9 +398,11 @@ impl eframe::App for CorridorApp {
         if self.busy() {
             ctx.request_repaint_after(Duration::from_millis(120));
         }
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // ---- top bar
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
+        egui::Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.strong(egui::RichText::new("Corridor").size(18.0));
                 ui.label(
@@ -416,7 +418,6 @@ impl eframe::App for CorridorApp {
                     ui.checkbox(&mut self.auto_refresh, "auto-refresh");
                     if ui
                         .add_enabled(!self.busy(), egui::Button::new("Refresh now"))
-                        .on_click(|_| {})
                         .clicked()
                     {
                         self.refresh_status();
@@ -455,7 +456,7 @@ impl eframe::App for CorridorApp {
         });
 
         // ---- tab bar
-        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+        egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
                 for (tab, name) in [
                     (Tab::Status, "Status & profiles"),
@@ -475,9 +476,9 @@ impl eframe::App for CorridorApp {
         });
 
         // ---- details (raw output, never swallowed)
-        egui::TopBottomPanel::bottom("details")
+        egui::Panel::bottom("details")
             .resizable(true)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let header = if self.last_label.is_empty() {
                     "Details — raw output of the last command".to_string()
                 } else {
@@ -506,7 +507,7 @@ impl eframe::App for CorridorApp {
             });
 
         // ---- central content
-        egui::CentralPanel::default().show(ctx, |ui| match self.tab {
+        egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Status => self.ui_status(ui),
             Tab::Apply => self.ui_apply(ui),
             Tab::Baselines => self.ui_baselines(ui),

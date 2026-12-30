@@ -5,7 +5,7 @@ edition = "2021"
 description = "Corridor — novice-friendly GUI over the strata-dsh-corridor CLI"
 
 [dependencies]
-eframe = "0.32"
+eframe = "0.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
