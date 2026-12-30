@@ -70,7 +70,7 @@ Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
 
 ## Tests
 
-`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, the config-layer chain (facts → user overrides → env precedence, missing facts refuse, dropdown values come from facts), the `#2090` fatal-vs-informational classification, and the `--json` schemas (102 assertions, 2026-12-30). The suite passed a falsifiability audit (Phase B.0): 19 mutants injected, 11 under-guarded properties found, all killed by the strengthenings — see [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
+`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, the config-layer chain (facts → user overrides → env precedence, missing facts refuse, dropdown values come from facts), the `#2090` fatal-vs-informational classification, and the `--json` schemas + contract key-set assertions (106 assertions, 2026-12-30). The suite passed a falsifiability audit (Phase B.0): 19 mutants injected, 11 under-guarded properties found, all killed by the strengthenings — see [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
 
 ## Safety
 
@@ -92,4 +92,4 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
 | docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D7 + dead ends |
 | docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
-| gui/ | Maintainer | on-demand | resuming GUI work | eframe scaffold; route decided: egui/Path A (DECISIONS.md D2) |
+| gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI — eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |

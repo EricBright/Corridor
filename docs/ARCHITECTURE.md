@@ -15,7 +15,7 @@ These are not preferences to renegotiate per-task; they are the boundaries the d
 | C1 | **Rust for the GUI; no C, C++, or JavaScript** | Kirigami/Qt is out (needs C++ or Python glue). The GUI is `eframe`/`egui` — pure Rust source. The bash CLI stays bash (it is the tested logic layer, see D1); "Rust as much as possible" applies to the app/GUI layer, not a rewrite of the proven CLI. |
 | C2 | **Single source of truth for everything that changes** | Facts live in data files owned by one place; code reads them. No fact is embedded in two layers. |
 | C3 | **Modular: logic separate from UI; three change-frequencies, three addresses** | Configuration layer / domain-logic layer / presentation layer, joined only by a stable interface. |
-| C4 | **Supply-chain caution** | Nothing is downloaded or compiled without a vetting story and explicit approval. The eframe tree (396 crates) is gated behind the vetting protocol (D2). |
+| C4 | **Supply-chain caution** | Nothing is downloaded or compiled without a vetting story and explicit approval. The eframe tree (435 crates at 0.37) is gated behind the vetting protocol (D2), which ran to completion 2026-12-30. |
 | C5 | **Quality gates and falsifiable tests** | A green suite that cannot fail is decoration. Linting, mutation/sabotage auditing, and gate receipts are part of "done" (see §7, §8). |
 | C6 | **Native on Plasma/Wayland; KDE HIG aspiration** | eframe/winit runs true Wayland. Native *Kirigami* HIG is unattainable under C1; instead the egui UI is themed to feel Plasma-like. If Plasma-native becomes non-negotiable, C1 must be relaxed (see D2). |
 
@@ -82,14 +82,14 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 
 | Skin | Rust? | Plasma/Wayland | KDE HIG | New downloads | Status |
 |---|---|---|---|---|---|
-| **eframe/egui** | ✅ pure Rust | ✅ true Wayland (winit) | ⚠️ themed to feel Plasma-like, not native Kirigami | 396 crates → vetting protocol (D2) | **DECIDED 2026-12-30 (Path A)** — scaffold in `gui/`; refresh 0.32→0.37 during vetting |
+| **eframe/egui** | ✅ pure Rust | ✅ true Wayland (winit) | ⚠️ themed to feel Plasma-like, not native Kirigami | 435 crates → vetted under D2 (2026-12-30) | **DECIDED + BUILT 2026-12-30 (Path A)** — `gui/` at eframe 0.37, vetted, built against a shared cargo-home (`gui/cargo.sh`) |
 | yad dialog | (bash) | ⚠️ X11 via XWayland | ❌ | none (installed) | Zero-friction fallback |
 | Qt Quick + Kirigami | ❌ needs C++/Python | ✅ native | ✅ the HIG toolkit itself | system libs present; glue needs a package | **Set aside** — no pure-Rust path; user confirmed native-looking suffices (D2) |
 | CLI-only | (bash) | n/a | n/a | none | Always-valid endpoint |
 
 **Why Kirigami is set aside (not rejected forever):** the Kirigami runtime is fully present on this machine (kf6-kirigami 6.33.0 + addons, Qt6 6.12.1, Plasma 6.8.4/Wayland), so the *libraries* are there — but every way to drive them needs C++ (native) or Python (PyQt6/PySide6 glue), and the Rust→Qt bindings that exist require a C++ compiler for codegen or lack Kirigami support. Under constraint C1 (no C/C++/JS), Kirigami has no path. If Plasma-native HIG ever becomes non-negotiable, C1 must be relaxed; the least-bad Qt path would be `rpm-ostree install python3-pyqt6` (Fedora-vetted, system Qt → native Kirigami import, one reboot). That is a future decision, recorded in D2.
 
-**eframe and "no C/C++":** the eframe/egui tree is Rust source. It compiles no C/C++ of its own; it links the system graphics libraries (libGL, libxcb, libwayland) at runtime exactly as any Linux GUI does — Qt, GTK, and yad included. The vetting audit (D2) will verify empirically that no crate in the default Linux feature set compiles C (check every `build.rs` for `cc` usage) rather than assuming it.
+**eframe and "no C/C++":** the eframe/egui tree is Rust source. It compiles no C/C++ of its own; it links the system graphics libraries (libGL, libxcb, libwayland) at runtime exactly as any Linux GUI does — Qt, GTK, and yad included. The vetting audit (D2) verified this empirically on 2026-12-30 rather than assuming it: no network-I/O crate compiles for Linux, and of the 34 build-script crates nearly all only probe `rustc --version` — the sole one that invokes a C compiler is `wayland-backend`, building a small `log_shim.c` bundled inside the crate, while two run `pkg-config` to locate system libraries. Nothing downloads and nothing runs foreign code at build time.
 
 ## 7. Quality gates (per language)
 
@@ -103,8 +103,8 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 | GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
 | GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ clippy present (rustup) |
 | GUI | Rust | tests | `cargo test` | — (GUI tests pending) |
-| GUI | Rust | deps | vetting protocol + `cargo vet`/`cargo audit` | ⚠️ gated by D2 approval |
-| GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | — (build with Phase D) |
+| GUI | Rust | deps | vetting protocol (D2) + `cargo vet`/`cargo audit` | ✅ D2 protocol executed 2026-12-30 (fetch → on-disk audit → owner approval); sources in a shared cargo-home, not vendored |
+| GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | — (planned; the GUI built in Phase D, this lint not yet wired) |
 | Any | — | falsifiability | mutation/sabotage audit (§8) | ✅ B.0 done 2026-12-30 — [FALSIFIABILITY.md](FALSIFIABILITY.md) |
 
 `oxlint` (installed, v1.100.0) is a JavaScript/TypeScript linter. This project has no JS/TS, so it does not apply here — confirmed fine by the user (C1). It remains the right tool for JS projects such as CiteWell (which is XULRunner/JS-based and does contain JS + eslint configs).
@@ -141,7 +141,7 @@ Verdicts are recorded **in this project's docs**, never in the skill.
 | **B.0** | Falsifiability audit of the bash suite (§8) — ✅ done 2026-12-30 | Verdicts recorded ([FALSIFIABILITY.md](FALSIFIABILITY.md)); 11/11 survivors killed by the 88-assertion suite; nothing deleted | No |
 | **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) — ✅ done 2026-12-30 (commit `2fd3e57`): three-layer config live, `list --json` byte-identical, `#2090` classification added as `engine_warning_classes`, suite 102/102 | Suite green + identical JSON + docs updated | No |
 | **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline — ✅ done 2026-12-30: gates.toml + floor adopted (lint-skill runner; shellcheck adapter added to the skill + bash pack), suite §13 key-set assertions (106/106), AGENTS.md, first receipts verified; JSON `watch` deferred to Phase D with reason (design against the GUI's real needs; additive-only makes it safe later) | Rules in doc + tests | No |
-| **D** | GUI adapter (skin decision here): eframe under vetting protocol, themed Plasma-like; "no facts in UI" lint; clippy/fmt gates | Smoke test + README/runbook + receipt | **Yes** |
+| **D** | GUI adapter (skin decision here): eframe under vetting protocol — ✅ done 2026-12-30 (commit `e894ffb`): 0.32→0.37 port, D2 vetting executed (fetch → audit → owner approval), built against a shared cargo-home via `gui/cargo.sh`; "no facts in UI" lint + clippy/fmt gates not yet wired | Receipt green; desktop smoke test + GUI gates still open | **Yes** |
 | **E** | Archive v2 (session-archive ritual) | Tagged snapshot | No |
 
 Phases A–C are useful under any skin, including CLI-only. Phase D can be deferred or skipped forever without leaving debt. Nothing downloads or compiles before the D2 vetting approval.
@@ -161,5 +161,5 @@ Phases A–C are useful under any skin, including CLI-only. Phase D can be defer
 ## 11. Open decisions
 
 - **Skin: DECIDED 2026-12-30 — Path A, egui/eframe in Rust** (themed Plasma-like; Kirigami set aside — no pure-Rust path; yad is the zero-dep fallback). Full record: [DECISIONS.md](DECISIONS.md) D2.
-- **Vetting protocol green-light:** fetch egui sources (upstream `emilk/egui`, not the `storytold` fork) → audit build scripts/network/FFI → user review → vendor + pinned lock → build. Nothing compiles before approval (C4, D2). Scaffold refresh eframe 0.32 → 0.37 settled here.
+- **Vetting protocol: EXECUTED 2026-12-30 (Phase D, commit `e894ffb`).** Fetched from upstream crates.io, audited build scripts/network/FFI (clean — no network-I/O; bounded build scripts; GPU/windowing FFI), owner approved, refreshed eframe 0.32 → 0.37, built. Deviation from the original plan, owner-directed: sources are not vendored but live in a shared cargo-home, with `gui/cargo.sh` resolving `CORRIDOR_CARGO_HOME` so relocation does not break the build. Full record: [DECISIONS.md](DECISIONS.md) D2's update.
 - **shellcheck:** RESOLVED 2026-12-30 — installed (0.12.0, brew via `ujust bazzite-cli`); first gate run triaged in PROGRESS.md; six real findings fixed, all scripts lint-clean.

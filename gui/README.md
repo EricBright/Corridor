@@ -18,4 +18,4 @@ bash gui/cargo.sh build --release
 
 ## Before resuming
 
-Read [../PROGRESS.md](../PROGRESS.md) and [../docs/DECISIONS.md](../docs/DECISIONS.md) (D2 — the vetting protocol and the route decision). The scaffold was written for eframe 0.32; the 0.37 refresh may need API updates in `src/main.rs` at build time. The zero-dependency fallback (bash+yad) needs none of this and stays available.
+Read [../PROGRESS.md](../PROGRESS.md) and [../docs/DECISIONS.md](../docs/DECISIONS.md) (D2 — the vetting protocol and the route decision). The scaffold was written for eframe 0.32 and ported to 0.37 during Phase D — the API updates are applied and it builds and links cleanly. The zero-dependency fallback (bash+yad) needs none of this and stays available.
