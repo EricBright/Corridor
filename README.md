@@ -91,4 +91,5 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | docs/RUNBOOK.md | Operator | on-demand | status says DRIFT, or the engine choked | recovery playbook |
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
 | docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D7 + dead ends |
+| docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
 | gui/ | Maintainer | on-demand | resuming GUI work | eframe scaffold; route decided: egui/Path A (DECISIONS.md D2) |
