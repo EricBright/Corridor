@@ -94,7 +94,7 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 
 | Layer | Language | Gate | Tool | Status |
 |---|---|---|---|---|
-| Logic | bash | lint | `shellcheck` | ⚠️ not installed — propose `brew install shellcheck` (single trusted binary) or rpm-ostree |
+| Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); first run triaged — 6 real findings queued (PROGRESS.md) |
 | Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 61 assertions |
 | Logic | bash | contract | JSON schema assertions in suite | ✅ |
 | GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
@@ -151,4 +151,4 @@ Phases A–C are useful under any skin, including CLI-only. Phase D can be defer
 
 - **Skin: DECIDED 2026-12-30 — Path A, egui/eframe in Rust** (themed Plasma-like; Kirigami set aside — no pure-Rust path; yad is the zero-dep fallback). Full record: [DECISIONS.md](DECISIONS.md) D2.
 - **Vetting protocol green-light:** fetch egui sources (upstream `emilk/egui`, not the `storytold` fork) → audit build scripts/network/FFI → user review → vendor + pinned lock → build. Nothing compiles before approval (C4, D2). Scaffold refresh eframe 0.32 → 0.37 settled here.
-- **shellcheck:** install for bash gates, or skip?
+- **shellcheck:** RESOLVED 2026-12-30 — installed (0.12.0, brew via `ujust bazzite-cli`); first gate run triaged in PROGRESS.md; code fixes queued for after the B.0 audit.
