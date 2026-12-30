@@ -1,20 +1,14 @@
 # Architecture — strata-dsh-corridor
 
-Domain-expert doc: the design this project is built on, the rules that keep it
-from rotting, and the decisions still open. Read this before changing the
-shape of anything. Current state lives in [../PROGRESS.md](../PROGRESS.md);
-decision history in [DECISIONS.md](DECISIONS.md).
+Domain-expert doc: the design this project is built on, the rules that keep it from rotting, and the decisions still open. Read this before changing the shape of anything. Current state lives in [../PROGRESS.md](../PROGRESS.md); decision history in [DECISIONS.md](DECISIONS.md).
 
 ## 1. What this project is
 
-A toolkit that keeps Strata's engine context wall and DSH's compaction policy
-inside one agreed corridor, plus a GUI that makes it usable by someone who is
-not a programmer. The CLI is the brain; the GUI is a face.
+A toolkit that keeps Strata's engine context wall and DSH's compaction policy inside one agreed corridor, plus a GUI that makes it usable by someone who is not a programmer. The CLI is the brain; the GUI is a face.
 
 ## 2. Design constraints (user-stated, binding)
 
-These are not preferences to renegotiate per-task; they are the boundaries the
-design must live inside:
+These are not preferences to renegotiate per-task; they are the boundaries the design must live inside:
 
 | # | Constraint | Consequence |
 |---|---|---|
@@ -27,12 +21,7 @@ design must live inside:
 
 ## 3. Layer model
 
-In the vocabulary of deep-module design (see the `codebase-design` skill): a
-**module** has an **interface** (everything a caller must know) and an
-**implementation** (what's inside). A module is **deep** when much behaviour
-sits behind a small interface — giving callers **leverage** and maintainers
-**locality**. A **seam** is where a module's interface lives: the place you can
-swap behaviour without editing in that place. An **adapter** sits at a seam.
+In the vocabulary of deep-module design (see the `codebase-design` skill): a **module** has an **interface** (everything a caller must know) and an **implementation** (what's inside). A module is **deep** when much behaviour sits behind a small interface — giving callers **leverage** and maintainers **locality**. A **seam** is where a module's interface lives: the place you can swap behaviour without editing in that place. An **adapter** sits at a seam.
 
 This project has three layers and one seam:
 
@@ -59,21 +48,13 @@ This project has three layers and one seam:
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**The CLI is a deep module.** Small interface (a handful of commands +
-`--json`), large tested implementation behind it. Deletion test: delete the
-CLI and the gate arithmetic reappears scattered across every GUI — so it earns
-its keep. **The GUI must stay shallow**: it parses JSON into a data model and
-renders it; it holds copies of facts for display, never copies of rules.
+**The CLI is a deep module.** Small interface (a handful of commands + `--json`), large tested implementation behind it. Deletion test: delete the CLI and the gate arithmetic reappears scattered across every GUI — so it earns its keep. **The GUI must stay shallow**: it parses JSON into a data model and renders it; it holds copies of facts for display, never copies of rules.
 
-**The seam is the JSON contract.** Today it has one adapter family (terminal +
-tests). The GUI is the second adapter that makes the seam real. This is why the
-facade rule ("GUI never re-implements corridor math") is load-bearing, not
-aesthetic.
+**The seam is the JSON contract.** Today it has one adapter family (terminal + tests). The GUI is the second adapter that makes the seam real. This is why the facade rule ("GUI never re-implements corridor math") is load-bearing, not aesthetic.
 
 ## 4. Three kinds of truth (and where each lives)
 
-"Single source of truth" splits into three, each with one owner. Confusing
-them is how facts get embedded in two places and drift.
+"Single source of truth" splits into three, each with one owner. Confusing them is how facts get embedded in two places and drift.
 
 | Truth | What it is | Owner | Where it lives | Status |
 |---|---|---|---|---|
@@ -81,33 +62,20 @@ them is how facts get embedded in two places and drift.
 | **Reality** | What the system is doing *right now* (engine wall, DSH-believed window, warnings) | Strata / DSH | Probed live each run; never trusted from a stale copy | ✅ |
 | **Knowledge** | What is true about the model/environment (context ceilings, KV quality tiers, attention behaviour, log signatures, ports, paths) | Whoever learns it | **Today: scattered** across profile prose, `docs/QUALITY.md`, code constants, log-grep patterns | ⚠️ the gap |
 
-**The gap is Knowledge.** The fix (Phase B): move model/environment knowledge
-into flat data files (`facts/models.env`, `facts/environment.env`) that the
-logic *reads*. The nuance: **move the knowledge, keep the rules.** The rule
-"refuse FP16 KV at ≥256K without acknowledgement" is logic — tested, stays in
-code. The fact "FP16 doubles KV cache memory; INT8 is the near-lossless
-baseline" is knowledge — moves to the facts file. When a model changes or a new
-one appears, you edit the facts file (and maybe add a profile); the rule-engine
-and the UI do not move.
+**The gap is Knowledge.** The fix (Phase B): move model/environment knowledge into flat data files (`facts/models.env`, `facts/environment.env`) that the logic *reads*. The nuance: **move the knowledge, keep the rules.** The rule "refuse FP16 KV at ≥256K without acknowledgement" is logic — tested, stays in code. The fact "FP16 doubles KV cache memory; INT8 is the near-lossless baseline" is knowledge — moves to the facts file. When a model changes or a new one appears, you edit the facts file (and maybe add a profile); the rule-engine and the UI do not move.
 
-User decision (2026-12-30): extract environment facts too (ports, paths, log
-patterns), not just model knowledge.
+User decision (2026-12-30): extract environment facts too (ports, paths, log patterns), not just model knowledge.
 
 ## 5. The seam: JSON contract rules
 
 - Schemas are versioned: `corridor-list/v1`, `corridor-status/v1`.
-- **Additive-only**: new fields may be added; removing or renaming a field is a
-  breaking change → bump the schema version, update every adapter, re-run the
-  contract assertions.
-- `status --json` exits 1 on DRIFT (machine-readable failure, same verdict as
-  the human branch — the verdict logic is shared, not duplicated).
-- The contract is asserted by the test suite; adapters are tested through the
-  same interface (the interface *is* the test surface).
+- **Additive-only**: new fields may be added; removing or renaming a field is a breaking change → bump the schema version, update every adapter, re-run the contract assertions.
+- `status --json` exits 1 on DRIFT (machine-readable failure, same verdict as the human branch — the verdict logic is shared, not duplicated).
+- The contract is asserted by the test suite; adapters are tested through the same interface (the interface *is* the test surface).
 
 ## 6. Skin candidates (presentation adapters)
 
-The skin decision is deferred to Phase D and is the **only** place the choice
-matters — Phases A–C are identical under every skin.
+The skin decision is deferred to Phase D and is the **only** place the choice matters — Phases A–C are identical under every skin.
 
 | Skin | Rust? | Plasma/Wayland | KDE HIG | New downloads | Status |
 |---|---|---|---|---|---|
@@ -116,29 +84,13 @@ matters — Phases A–C are identical under every skin.
 | Qt Quick + Kirigami | ❌ needs C++/Python | ✅ native | ✅ the HIG toolkit itself | system libs present; glue needs a package | **Set aside** — no pure-Rust path; user confirmed native-looking suffices (D2) |
 | CLI-only | (bash) | n/a | n/a | none | Always-valid endpoint |
 
-**Why Kirigami is set aside (not rejected forever):** the Kirigami runtime is
-fully present on this machine (kf6-kirigami 6.33.0 + addons, Qt6 6.12.1,
-Plasma 6.8.4/Wayland), so the *libraries* are there — but every way to drive
-them needs C++ (native) or Python (PyQt6/PySide6 glue), and the Rust→Qt
-bindings that exist require a C++ compiler for codegen or lack Kirigami
-support. Under constraint C1 (no C/C++/JS), Kirigami has no path. If Plasma-
-native HIG ever becomes non-negotiable, C1 must be relaxed; the least-bad Qt
-path would be `rpm-ostree install python3-pyqt6` (Fedora-vetted, system Qt →
-native Kirigami import, one reboot). That is a future decision, recorded in D2.
+**Why Kirigami is set aside (not rejected forever):** the Kirigami runtime is fully present on this machine (kf6-kirigami 6.33.0 + addons, Qt6 6.12.1, Plasma 6.8.4/Wayland), so the *libraries* are there — but every way to drive them needs C++ (native) or Python (PyQt6/PySide6 glue), and the Rust→Qt bindings that exist require a C++ compiler for codegen or lack Kirigami support. Under constraint C1 (no C/C++/JS), Kirigami has no path. If Plasma-native HIG ever becomes non-negotiable, C1 must be relaxed; the least-bad Qt path would be `rpm-ostree install python3-pyqt6` (Fedora-vetted, system Qt → native Kirigami import, one reboot). That is a future decision, recorded in D2.
 
-**eframe and "no C/C++":** the eframe/egui tree is Rust source. It compiles no
-C/C++ of its own; it links the system graphics libraries (libGL, libxcb,
-libwayland) at runtime exactly as any Linux GUI does — Qt, GTK, and yad included.
-The vetting audit (D2) will verify empirically that no crate in the default
-Linux feature set compiles C (check every `build.rs` for `cc` usage) rather than
-assuming it.
+**eframe and "no C/C++":** the eframe/egui tree is Rust source. It compiles no C/C++ of its own; it links the system graphics libraries (libGL, libxcb, libwayland) at runtime exactly as any Linux GUI does — Qt, GTK, and yad included. The vetting audit (D2) will verify empirically that no crate in the default Linux feature set compiles C (check every `build.rs` for `cc` usage) rather than assuming it.
 
 ## 7. Quality gates (per language)
 
-"Done" means a passing full-tier receipt, not "it compiles." Adopt the
-`gates.toml` convention already used in CiteWell (one file declares the gate
-chain; the receipt records what ran). Linters map to the languages actually
-present:
+"Done" means a passing full-tier receipt, not "it compiles." Adopt the `gates.toml` convention already used in CiteWell (one file declares the gate chain; the receipt records what ran). Linters map to the languages actually present:
 
 | Layer | Language | Gate | Tool | Status |
 |---|---|---|---|---|
@@ -152,47 +104,23 @@ present:
 | GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | — (build with Phase D) |
 | Any | — | falsifiability | mutation/sabotage audit (§8) | — (Phase B.0) |
 
-`oxlint` (installed, v1.100.0) is a JavaScript/TypeScript linter. This project
-has no JS/TS, so it does not apply here — confirmed fine by the user (C1). It
-remains the right tool for JS projects such as CiteWell (which is
-XULRunner/JS-based and does contain JS + eslint configs).
+`oxlint` (installed, v1.100.0) is a JavaScript/TypeScript linter. This project has no JS/TS, so it does not apply here — confirmed fine by the user (C1). It remains the right tool for JS projects such as CiteWell (which is XULRunner/JS-based and does contain JS + eslint configs).
 
 ## 8. Test falsifiability
 
-A green suite proves nothing by itself; a test that cannot fail is decoration
-that stops you looking. The `test-falsifiability` skill's method applies, with
-the caveat that its Python mutation tooling does not fit bash or Rust — the
-*method* transfers, the operators do not, and no bash/Rust mutation tool is
-installed (and none will be installed just for this).
+A green suite proves nothing by itself; a test that cannot fail is decoration that stops you looking. The `test-falsifiability` skill's method applies, with the caveat that its Python mutation tooling does not fit bash or Rust — the *method* transfers, the operators do not, and no bash/Rust mutation tool is installed (and none will be installed just for this).
 
 Three phases, adapted:
 
-1. **Structural read** (seconds): scan the suite for tests that cannot fail by
-   construction — absence-only checks (`ngrep`: "omits the --kv flag" passes if
-   nothing is written at all), assertions on fixture values, swallowed failures,
-   tautologies. Output: a suspect list.
-2. **Mutation** (minutes): inject one plausible defect at a time into a scratch
-   copy (never the live checkout; scratch root on disk-backed `/var/tmp`, not
-   tmpfs `/tmp`), run the suite, record kills. For bash: hand-built `sed`
-   mutants (flip `<=`→`<`, perturb a ratio constant, remove the mtime re-arm,
-   break drift detection). A survivor is a worklist entry, not a verdict
-   (some are equivalent mutants no test can catch).
-3. **Direct sabotage** (seconds per case, decisive): for each survivor/suspect,
-   break the exact property the test claims to guard, then check the test fails.
-   Fails → falsifiable (artefact). Passes → **verdict: this test does not guard
-   what it advertises** → fix or delete it.
+1. **Structural read** (seconds): scan the suite for tests that cannot fail by construction — absence-only checks (`ngrep`: "omits the --kv flag" passes if nothing is written at all), assertions on fixture values, swallowed failures, tautologies. Output: a suspect list.
+2. **Mutation** (minutes): inject one plausible defect at a time into a scratch copy (never the live checkout; scratch root on disk-backed `/var/tmp`, not tmpfs `/tmp`), run the suite, record kills. For bash: hand-built `sed` mutants (flip `<=`→`<`, perturb a ratio constant, remove the mtime re-arm, break drift detection). A survivor is a worklist entry, not a verdict (some are equivalent mutants no test can catch).
+3. **Direct sabotage** (seconds per case, decisive): for each survivor/suspect, break the exact property the test claims to guard, then check the test fails. Fails → falsifiable (artefact). Passes → **verdict: this test does not guard what it advertises** → fix or delete it.
 
 Verdicts are recorded **in this project's docs**, never in the skill.
 
-**Existing evidence the suite bites:** the stale-mtime KV race was caught by
-the suite (an intermittent defect manual testing missed), then made deterministic.
-One catch is not a falsifiability verdict — the audit shows which of the 61 are
-decoration.
+**Existing evidence the suite bites:** the stale-mtime KV race was caught by the suite (an intermittent defect manual testing missed), then made deterministic. One catch is not a falsifiability verdict — the audit shows which of the 61 are decoration.
 
-**When to run:** the suite is about to be trusted (it gates commits and will
-guard the GUI's contract). Per the skill's own triggers, run Phase 1 now (it is
-seconds) and the full audit as **Phase B.0** before facts are extracted into a
-suite we have not proven guards anything.
+**When to run:** the suite is about to be trusted (it gates commits and will guard the GUI's contract). Per the skill's own triggers, run Phase 1 now (it is seconds) and the full audit as **Phase B.0** before facts are extracted into a suite we have not proven guards anything.
 
 ## 9. Phase plan
 
@@ -205,9 +133,7 @@ suite we have not proven guards anything.
 | **D** | GUI adapter (skin decision here): eframe under vetting protocol, themed Plasma-like; "no facts in UI" lint; clippy/fmt gates | Smoke test + README/runbook + receipt | **Yes** |
 | **E** | Archive v2 (session-archive ritual) | Tagged snapshot | No |
 
-Phases A–C are useful under any skin, including CLI-only. Phase D can be
-deferred or skipped forever without leaving debt. Nothing downloads or compiles
-before the D2 vetting approval.
+Phases A–C are useful under any skin, including CLI-only. Phase D can be deferred or skipped forever without leaving debt. Nothing downloads or compiles before the D2 vetting approval.
 
 ## 10. Change playbook
 
@@ -217,19 +143,12 @@ before the D2 vetting approval.
 3. Run the suite (`test-corridor.sh`) + gates.
 4. Done — the rule-engine and the UI do not move.
 
-**A fact changes (port, path, log signature):** edit `facts/environment.env`,
-run gates. Same playbook; the UI never holds a copy.
+**A fact changes (port, path, log signature):** edit `facts/environment.env`, run gates. Same playbook; the UI never holds a copy.
 
-**The GUI skin changes:** write a new adapter at the seam that parses the JSON
-contract. The logic and facts do not move. (Two adapters = a real seam.)
+**The GUI skin changes:** write a new adapter at the seam that parses the JSON contract. The logic and facts do not move. (Two adapters = a real seam.)
 
 ## 11. Open decisions
 
-- **Skin: DECIDED 2026-12-30 — Path A, egui/eframe in Rust** (themed Plasma-
-  like; Kirigami set aside — no pure-Rust path; yad is the zero-dep fallback).
-  Full record: [DECISIONS.md](DECISIONS.md) D2.
-- **Vetting protocol green-light:** fetch egui sources (upstream `emilk/egui`,
-  not the `storytold` fork) → audit build scripts/network/FFI → user review →
-  vendor + pinned lock → build. Nothing compiles before approval (C4, D2).
-  Scaffold refresh eframe 0.32 → 0.37 settled here.
+- **Skin: DECIDED 2026-12-30 — Path A, egui/eframe in Rust** (themed Plasma-like; Kirigami set aside — no pure-Rust path; yad is the zero-dep fallback). Full record: [DECISIONS.md](DECISIONS.md) D2.
+- **Vetting protocol green-light:** fetch egui sources (upstream `emilk/egui`, not the `storytold` fork) → audit build scripts/network/FFI → user review → vendor + pinned lock → build. Nothing compiles before approval (C4, D2). Scaffold refresh eframe 0.32 → 0.37 settled here.
 - **shellcheck:** install for bash gates, or skip?

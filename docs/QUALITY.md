@@ -1,16 +1,10 @@
 # Relative quality of the corridor options
 
-What each knob costs in output quality, comparatively. `list` prints the short
-version per profile; this is the long version.
+What each knob costs in output quality, comparatively. `list` prints the short version per profile; this is the long version.
 
 ## What never changes per-token quality
 
-Where expert weights or KV cache **live** (VRAM vs streamed over PCIe) changes
-latency and crash risk, not math: the same weights are computed, and
-speculative decoding is exact. Measured on this machine: 80–93 tok/s decode at
-both 131K and 256K windows, expert-cache hit rates 42–58% in both. The hard
-quality failure is a **crash** (session death, 10-minute lockout), not a slower
-or dumber token.
+Where expert weights or KV cache **live** (VRAM vs streamed over PCIe) changes latency and crash risk, not math: the same weights are computed, and speculative decoding is exact. Measured on this machine: 80–93 tok/s decode at both 131K and 256K windows, expert-cache hit rates 42–58% in both. The hard quality failure is a **crash** (session death, 10-minute lockout), not a slower or dumber token.
 
 ## Axis 1 — conversation context window (Strata dropdown)
 
@@ -22,10 +16,7 @@ or dumber token.
 | 512K | 4× | ~311K tokens | maximum raw memory, rarest compaction; pays in attention dilution at depth and in crash risk (VRAM already thin at 256K) |
 | 1M | nominal only | — | unreachable in practice on this card; never worked in Strata's own chat either |
 
-Cadence = estimated session growth between compactions (checkpoint + kept tail
-assumed). Fewer compactions = less cumulative summary loss; but each compaction
-here is heavily lossy (~40:1 observed on a manual `/compact`), so the window
-trade is *churn vs dilution vs crash risk*, not free horizon.
+Cadence = estimated session growth between compactions (checkpoint + kept tail assumed). Fewer compactions = less cumulative summary loss; but each compaction here is heavily lossy (~40:1 observed on a manual `/compact`), so the window trade is *churn vs dilution vs crash risk*, not free horizon.
 
 ## Axis 2 — KV precision (Strata "Context memory")
 
@@ -38,9 +29,7 @@ trade is *churn vs dilution vs crash risk*, not free horizon.
 | K8 / V4 | mild V-cache approximation; cost grows with length | frees ~25% KV bytes | no (UI) |
 | Q4 | visible quality loss on long contexts | smallest | no (UI) |
 
-KV precision is a second-order quality axis compared to the window axis; it
-matters mainly as the lever that makes a bigger window *survive* (K8/V4 at
-512K) or as a no-op (FP16/FP8 vs INT8).
+KV precision is a second-order quality axis compared to the window axis; it matters mainly as the lever that makes a bigger window *survive* (K8/V4 at 512K) or as a no-op (FP16/FP8 vs INT8).
 
 ## Axis 3 — compaction policy (DSH side, managed block)
 
@@ -55,10 +44,7 @@ matters mainly as the lever that makes a bigger window *survive* (K8/V4 at
 
 - **Maximum session survival, shortest horizon pain:** `128k-stable`.
 - **Verified balance (default):** `256k-corridor` — what today's logs endorse.
-- **Longest horizon, accept the exposure:** `512k-experimental` with
-  `KV_MODE=k8-v4` set in Strata's UI, `--i-know-risks`, and `watch` running on
-  the first heavy requests.
-- **Never:** FP16 KV at ≥256K without understanding the VRAM warning, or Q4 KV
-  for quality-focused work.
+- **Longest horizon, accept the exposure:** `512k-experimental` with `KV_MODE=k8-v4` set in Strata's UI, `--i-know-risks`, and `watch` running on the first heavy requests.
+- **Never:** FP16 KV at ≥256K without understanding the VRAM warning, or Q4 KV for quality-focused work.
 
 *For the full documentation index, see [README.md](../README.md).*
