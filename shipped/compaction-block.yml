@@ -1,0 +1,11 @@
+# >>> strata-dsh-corridor:managed begin >>>
+- id: compaction-basic
+  name: "@deepseek-ai/dsh-compaction-basic"
+  config:
+    modelPolicies:
+      - provider: cherry-studio-codemate-gateway
+        model: f98dc23d-a975-4aa7-8536-baebdd8fbd08:qwen4-35b-a3b-gsq-rco-q4_k_s
+        thresholdRatio: 0.75
+        retainTail: true
+        retainRatio: 0.16
+# <<< strata-dsh-corridor:managed end <<<

@@ -1,0 +1,110 @@
+# strata-dsh-corridor
+
+Switch the Strata ↔ DeepSeek Harness context-window corridor without hunting
+fragmented settings across two apps — and refuse to enter a corridor that can
+choke the engine.
+
+Run from a **normal terminal** (not inside a DSH session), so it may write to
+`~/.dsh` and `~/.strata`:
+
+```bash
+bash Cherry_Backups/2nd_claw/strata-dsh-corridor/strata-dsh-corridor.sh status 256k-corridor
+```
+
+## Why this exists
+
+On 2026-12-29/30 sessions kept dying at a "context window wall": DSH believed
+the window was 262144 while Strata's engine served 131072, so DSH's compaction
+trigger (~210K) could never fire before the engine choked on an oversized
+prefill (`#2090 no chunk of this request fits the slots that can be lent`),
+retries piled up, Strata's supervisor locked the engine out for 10 minutes, and
+even `/compact` failed because summaries route to the same dead engine. The
+full story and the arithmetic live in [docs/INVARIANT.md](docs/INVARIANT.md).
+
+The corridor invariant this tool enforces:
+
+```
+trigger = floor(min(W × ratio, W − headroom))
+trigger + output_cap + margin_floor  ≤  W        W = engine's live n_ctx
+DSH contextWindow == Strata n_ctx == W
+W − trigger ≥ minSummaryTokens
+```
+
+A profile that fails the gate is **refused, not written**. Relative quality of
+each option (compaction churn, attention dilution, KV precision) is in
+[docs/QUALITY.md](docs/QUALITY.md) and printed by `list`.
+
+## Commands
+
+| command | what it does |
+|---|---|
+| `list` | profiles + gate math + quality notes + compaction-cadence estimate |
+| `status [profile]` | live verdict: engine wall (`:47831`), DSH believed window (session log), output cap, compaction ratio in the patch, KV mode + KV quality, engine warnings |
+| `apply <profile> [flags]` | write compaction policy + Strata instance context/KV, verify both sides |
+| `revert [--to tag]` | restore a baseline (default `pristine`, else shipped known-good) |
+| `snapshot [tag]` | capture current patch + instance files as a git-tagged baseline |
+| `watch [seconds]` | tail session + engine logs for `request/context`, compaction, `#2090` |
+
+Flags for `apply`/`revert`: `--dry-run` (plan only), `--verify-only` (never
+write Strata files), `--skip-poll` (don't wait for the reload),
+`--i-know-risks` (unlock experimental profiles and FP16 KV at ≥256K).
+
+## Profiles
+
+`profiles/*.env` (and `shipped/known-good.env`), sourced as shell vars:
+
+| field | meaning |
+|---|---|
+| `STRATA_CONTEXT` / `DSH_CONTEXT_WINDOW` | must be equal and one of Strata's dropdown values (8K…1M) |
+| `COMPACTION_RATIO` | `dsh-compaction-basic` `thresholdRatio` for the route |
+| `COMPACTION_HEADROOM` | trigger headroom `B` (default 32768) |
+| `MAX_OUTPUT_TOKENS` | conversation output cap (set in Cherry Studio; verified here) |
+| `MARGIN_FLOOR` | slack you demand under the wall after trigger + output |
+| `MIN_SUMMARY_TOKENS` | DSH's summary-output minimum (load-time rule) |
+| `RETAIN_TAIL` / `RETAIN_RATIO` | keep newest dialogue verbatim after a checkpoint |
+| `KV_MODE` | Strata "Context memory": `automatic`/`int8` are verified writable; `fp16`/`fp8`/`k8-v4`/`q4` are UI-set, verified-only |
+| `RISK` | `safe` or `experimental` (needs `--i-know-risks`) |
+| `QUALITY_NOTE` | relative quality sentence, printed by `list`/`apply`/`status` |
+
+Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
+
+## What is automated vs manual
+
+- **Automated:** the compaction policy block in
+  `~/.dsh/profiles/web/cordis.patch.yml` (hot-reloaded, `patchReload: live`),
+  and `--max-context` / `--kv` in the Strata instance JSON (with an mtime guard
+  so a concurrent UI edit is never clobbered).
+- **Manual, verified:** Strata's dropdown needs one Unload → Load click (no
+  control API exists on `:47832`); the tool polls `:47831/v1/models` until
+  `n_ctx` matches. Cherry Studio injects the provider's `contextWindow` and
+  max-output token at DSH launch (the gateway exposes no `context_length`), so
+  those two numbers are **verified, never written**: if they disagree, `status`
+  tells you exactly which knob to turn in Cherry Studio and that a DSH restart
+  is needed for them.
+
+## Baselines and revert
+
+- `snapshot [tag]` copies the current patch + all instance JSONs into
+  `baseline/<tag>/`, commits, and git-tags them.
+- First `apply` auto-captures `pristine`.
+- `revert` restores `pristine` if captured, else the **shipped** known-good
+  values (`shipped/known-good.env` + `shipped/compaction-block.yml`, verified
+  healthy 2026-12-30). Instance files come back from the baseline when one
+  exists; the Strata reload click applies either way.
+
+## Tests
+
+`bash test-corridor.sh` runs the whole CLI against a fake tree (no real
+`~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes
+nothing, idempotent managed block, `--verify-only` leaves Strata alone,
+instance edits, KV token rules, drift/aligned verdicts, revert, experimental
+and gate refusals, snapshot, watch.
+
+## Safety
+
+Backups of every touched file land in `logs/backups/<timestamp>/` (gitignored).
+`set -uo pipefail`; refusals happen before any write; `--dry-run` prints the
+exact planned diff.
+
+Docs: [INVARIANT](docs/INVARIANT.md) · [RUNBOOK](docs/RUNBOOK.md) ·
+[QUALITY](docs/QUALITY.md)
