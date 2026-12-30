@@ -37,18 +37,21 @@ This project has three layers and one seam:
 │  DOMAIN LOGIC (the deep module — the heart)                  │
 │  strata-dsh-corridor.sh + lib/corridor-common.sh             │
 │  gate arithmetic · refusals · KV rules · verdicts · drift    │
-│  61 assertions through this same interface                   │
+│  102 assertions through this same interface                  │
 └───────────────────────────┬─────────────────────────────────┘
                             │  reads facts from
 ┌───────────────────────────┴─────────────────────────────────┐
 │  CONFIGURATION / FACTS (data, not code)                      │
 │  profiles/*.env (policy) · facts/ (model + environment)      │
+│  + ~/.config/strata-dsh-corridor/user-overrides.env          │
 │  + live reality, probed fresh every run (Strata :47831,      │
 │    session logs, instance files)                             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 **The CLI is a deep module.** Small interface (a handful of commands + `--json`), large tested implementation behind it. Deletion test: delete the CLI and the gate arithmetic reappears scattered across every GUI — so it earns its keep. **The GUI must stay shallow**: it parses JSON into a data model and renders it; it holds copies of facts for display, never copies of rules.
+
+**The configuration chain has three layers, highest precedence first** (Phase B, 2026-12-30): `CORRIDOR_*` env vars (the test hook; never persisted), then the user-overrides file `~/.config/strata-dsh-corridor/user-overrides.env` (this machine's reality — paths, ports, log locations; written by the GUI or by hand; deliberately outside the repo), then the repo-shipped `facts/*.env` (generic defaults that work on a fresh install). The app is agnostic towards incidental facts: move the HDD, rename a folder, build a new machine — only the overrides file changes, never the repo. There are no hardcoded in-code fallbacks; a fact lives in exactly one layer, and a missing facts layer is a clear refusal, never a guess. The line between knowledge and rules holds: the dropdown *values* are facts, the validation *rule* stays in code; the gate arithmetic and the fp16-at-≥256K rule never move. Extraction was proven behavior-neutral by golden-output diff: `list --json` byte-identical; `status --json` changed only by the deliberate additive `engine_warning_classes` field.
 
 **The seam is the JSON contract.** Today it has one adapter family (terminal + tests). The GUI is the second adapter that makes the seam real. This is why the facade rule ("GUI never re-implements corridor math") is load-bearing, not aesthetic.
 
@@ -95,7 +98,7 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 | Layer | Language | Gate | Tool | Status |
 |---|---|---|---|---|
 | Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); 6 real findings fixed (f7ca378) — all three scripts lint-clean |
-| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 88 assertions (B.0-strengthened; 11/11 mutants killed) |
+| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 102 assertions (B.0-strengthened; 11/11 mutants killed; config-layer + classification tests) |
 | Logic | bash | contract | JSON schema assertions in suite | ✅ |
 | GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
 | GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ clippy present (rustup) |
@@ -132,7 +135,7 @@ Verdicts are recorded **in this project's docs**, never in the skill.
 |---|---|---|---|
 | **A** | This architecture doc + change playbook (§10) | Committed, indexed in README | No |
 | **B.0** | Falsifiability audit of the bash suite (§8) — ✅ done 2026-12-30 | Verdicts recorded ([FALSIFIABILITY.md](FALSIFIABILITY.md)); 11/11 survivors killed by the 88-assertion suite; nothing deleted | No |
-| **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) | Suite green + identical JSON + docs updated | No |
+| **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) — ✅ done 2026-12-30 (commit `2fd3e57`): three-layer config live, `list --json` byte-identical, `#2090` classification added as `engine_warning_classes`, suite 102/102 | Suite green + identical JSON + docs updated | No |
 | **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline; optional JSON `watch` | Rules in doc + tests | No |
 | **D** | GUI adapter (skin decision here): eframe under vetting protocol, themed Plasma-like; "no facts in UI" lint; clippy/fmt gates | Smoke test + README/runbook + receipt | **Yes** |
 | **E** | Archive v2 (session-archive ritual) | Tagged snapshot | No |

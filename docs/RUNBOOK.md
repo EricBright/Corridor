@@ -55,4 +55,16 @@ Subagents (and any second DSH session) run in their own context: the main sessio
 - **Engine load is shared; the corridor is not.** If two sessions run near their triggers at once, the engine sees two large prefills competing for slots. Strata's slot manager handles this — the informational `#2090` "starting it earlier" lines in the engine log are it doing its job. The signal to act on is the *fatal* `#2090` variant ("no chunk of this request fits the slots that can be lent") or VRAM-below-reserve WARNINGs while both sessions are high: that is aggregate load, and the fix is to let one session compact or finish before pushing the other. The corridor tool guarantees per-session invariants; it deliberately does not schedule engine slots.
 - **Unverified assumption:** subagent sessions are assumed to inherit the managed compaction policy (`profiles/web/cordis.patch.yml`; trigger 196,608 at ratio 0.75). Watch a long-running subagent's fill: if it crosses ~196K without a compaction event, subagents are not under the managed policy and this section needs a correction. (Observed 2026-12-30: a background subagent climbed Strata-side while the main fill stayed still; it finished before reaching the trigger, so the question is still open.)
 
+`status` now tells the two `#2090` worlds apart for you: `engine_warning_classes` in the JSON (and a red FATAL marker in the human output) counts the displayed warning window as fatal / informational / other, using the `SIGNATURE_2090_*` patterns from the facts layer. Fatal → act (stop sending, see "The engine choked mid-session" above). Informational → the slot manager adapting, no action. Other → an unrecognized variant; treat it as worth a look, because an unclassified warning is a warning the tool cannot yet bless. The patterns are facts: if Strata ships a new variant, add it to `facts/environment.env` (or your overrides file), not to the code.
+
+## User overrides — this machine's reality
+
+The repo is host-agnostic: `facts/*.env` ships generic defaults, and everything incidental to *this* machine lives in one file outside the repo:
+
+```
+~/.config/strata-dsh-corridor/user-overrides.env
+```
+
+It is sourced after the facts and before the `CORRIDOR_*` env vars, so precedence is: env (tests) > this file > facts. Hand-edit it like any env file — `KEY=value`, one per line, comments with `#`. Typical contents after moving an HDD or renaming a folder: `STRATA_INSTALL=/new/path`, maybe `DSH_HOME` or `MODELS_URL` if a port changed. The file is optional; an empty or absent file means "no overrides, facts apply as shipped". The CLI never creates or writes it (the GUI will, in Phase D) — hand-editing is a supported path. When in doubt which layer a value came from: the facts defaults are readable in `facts/environment.env`, and anything not there is yours.
+
 *For the full documentation index, see [README.md](../README.md).*
