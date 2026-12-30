@@ -1,1 +1,5 @@
 logs/
+# gate protocol local state: receipts and session are per-tree evidence, not project state.
+# (.gates/baseline.json IS committed — it is the ratchet's memory.)
+.gates/receipts/
+.gates/session.json

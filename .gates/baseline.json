@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "gate": "lint",
+  "adapter": "shellcheck",
+  "rules": {},
+  "files_scanned": 3,
+  "paths": ["."],
+  "blessed_at": "2026-12-30T19:44:43Z"
+}

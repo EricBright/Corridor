@@ -1,0 +1,55 @@
+# strata-dsh-corridor — project quality gates. Commit this file.
+#
+# Hand-written profile: this repo is bash, which the language auto-detection (JS/Rust/Python-shaped) does not cover, and the suite lives at the repo root rather than in a test/ directory. The commands are plain and portable: anyone who clones the repo can run them without the lint-skill; the skill adds the ratchet, receipts, and policy checks.
+#
+# The lint gate passes all three scripts in ONE invocation on purpose: shellcheck treats multiple inputs as a single cross-file analysis unit, so the lib's helpers resolve and cross-file variable use is visible. Running a single file in isolation yields spurious SC1091/SC2034 noise (measured 2026-12-30 — see the lint-skill bash pack). Do not "simplify" this to one file and chase the phantoms it invents.
+#
+# The test suite is declared fast-tier even though the skill's cost model usually puts suites in the full tier: it takes seconds, not minutes, so the edit loop can carry behavior feedback. The full tier is the same chain; `verify` consumes its receipt.
+#
+# Floor: zero per finding-code (rules: {} in .gates/baseline.json). Any new finding of any kind fails the run. False-positive policy: report to the owner; the fix is a deliberate config decision here — or a reason-tagged in-code suppression with the owner's explicit approval, per ARCHITECTURE §7. Note the runner's suppression scan does not cover bash (`# shellcheck disable` is invisible to it), so that protection is manual and must stay honest.
+#
+# Lifecycle:
+#   gate.py start              # before each task
+#   gate.py run                # fast tier (lint + suite)
+#   gate.py run --tier full    # same chain; produces the handoff receipt
+#   gate.py verify             # prove the full receipt matches this tree
+#   gate.py bless              # lower the floor after a fix (never raise)
+#   gate.py accept-tests       # the only path to change a test during a task
+#   gate.py adopt              # pin after a deliberate config change
+
+schema = 1
+project = "strata-dsh-corridor"
+
+[settings]
+receipts = ".gates/receipts"
+session  = ".gates/session.json"
+baseline = ".gates/baseline.json"
+nice     = 10
+
+[absent]
+typecheck = "Bash has no type checker; shellcheck plus the suite's JSON-contract assertions carry the structural rules a type system would."
+build = "Nothing compiles: the toolkit is bash + facts files. Phase D's GUI will add a build gate under the D2 vetting protocol."
+contract = "The --json contract is asserted inside the test gate (suite section 13: additive-only key sets + the JSON-contract section); a separate contract gate would only duplicate it."
+
+[protected]
+paths = ["gates.toml", ".gates/baseline.json"]
+tests = ["test-corridor.sh"]
+
+# ---- cheapest first ------------------------------------------------------
+
+[[gates]]
+id = "lint"
+kind = "lint"
+tier = "fast"
+run = "shellcheck --format=json strata-dsh-corridor.sh lib/corridor-common.sh test-corridor.sh"
+adapter = "shellcheck"
+paths = ["."]
+exts = [".sh"]
+timeout = 120
+
+[[gates]]
+id = "test"
+kind = "test"
+tier = "fast"
+run = "bash test-corridor.sh"
+timeout = 600

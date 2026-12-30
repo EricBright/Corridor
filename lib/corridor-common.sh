@@ -1,12 +1,9 @@
 # shellcheck shell=bash
-# corridor-common.sh — shared helpers for strata-dsh-corridor.
-# Sourced by strata-dsh-corridor.sh and by test-corridor.sh.
-# Keep it dependency-light: bash, grep, awk, sed, python3 (JSON only).
+# corridor-common.sh — shared helpers for strata-dsh-corridor. Sourced by strata-dsh-corridor.sh and by test-corridor.sh. Keep it dependency-light: bash, grep, awk, sed, python3 (JSON only).
 
 # ---------------------------------------------------------------- palette
 
-# The palette is consumed by the sourcing script, not this file; standalone analysis
-# cannot see cross-file use, hence the disable.
+# The palette is consumed by the sourcing script, not this file; standalone analysis cannot see cross-file use, hence the disable.
 # shellcheck disable=SC2034
 if [[ -t 1 ]]; then
   C_BLD=$'\033[1m'; C_DIM=$'\033[2m'; C_RED=$'\033[31m'
@@ -41,8 +38,7 @@ cat_log() {
 
 # ---------------------------------------------------------------- models API
 
-# fetch_models_json — the engine's ground truth. Tests point CORRIDOR_MODELS_JSON
-# at a file; live runs curl the serving endpoint (MODELS_URL from facts/overrides).
+# fetch_models_json — the engine's ground truth. Tests point CORRIDOR_MODELS_JSON at a file; live runs curl the serving endpoint (MODELS_URL from facts/overrides).
 fetch_models_json() {
   if [[ -n "${MODELS_JSON:-}" && -f "${MODELS_JSON:-}" ]]; then
     cat "$MODELS_JSON"
@@ -67,8 +63,7 @@ trigger_for() {
   awk -v w="$1" -v r="$2" -v h="$3" 'BEGIN { t = int(w * r); t2 = w - h; if (t2 < t) t = t2; printf "%d", t }'
 }
 
-# is_dropdown_value <W> → 0 if W is one of Strata's conversation-context options
-# (values from facts/environment.env: STRATA_DROPDOWN_VALUES)
+# is_dropdown_value <W> → 0 if W is one of Strata's conversation-context options (values from facts/environment.env: STRATA_DROPDOWN_VALUES)
 is_dropdown_value() {
   local v
   for v in ${STRATA_DROPDOWN_VALUES:-}; do
@@ -77,13 +72,7 @@ is_dropdown_value() {
   return 1
 }
 
-# kv_quality_text <token|automatic> → relative quality sentence for display.
-# Text from facts/models.env (KV_QUALITY_* variables). Per-token quality is
-# unaffected by WHERE experts/KV live (same weights, same math); KV precision
-# is a mild attention-approximation axis, and the hard quality failure is a
-# crash, not a slower token.
-# The KV_QUALITY_* variables are required facts (the CLI refuses without them);
-# no in-code fallbacks, so no fact lives in two layers.
+# kv_quality_text <token|automatic> → relative quality sentence for display. Text from facts/models.env (KV_QUALITY_* variables). Per-token quality is unaffected by WHERE experts/KV live (same weights, same math); KV precision is a mild attention-approximation axis, and the hard quality failure is a crash, not a slower token. The KV_QUALITY_* variables are required facts (the CLI refuses without them); no in-code fallbacks, so no fact lives in two layers.
 kv_quality_text() {
   case "$1" in
     automatic) echo "$KV_QUALITY_AUTOMATIC" ;;
@@ -96,10 +85,7 @@ kv_quality_text() {
   esac
 }
 
-# cycle_estimate <W> <ratio> <headroom> <maxout> <retainRatio> <retainTail>
-# → "NNK": estimated session growth between compactions (checkpoint + kept tail
-# assumed ≈ tail budget + 4K summary). Fewer, less-frequent compactions = less
-# cumulative summary loss; this is the relative-quality knob on the DSH side.
+# cycle_estimate <W> <ratio> <headroom> <maxout> <retainRatio> <retainTail> → "NNK": estimated session growth between compactions (checkpoint + kept tail assumed ≈ tail budget + 4K summary). Fewer, less-frequent compactions = less cumulative summary loss; this is the relative-quality knob on the DSH side.
 cycle_estimate() {
   awk -v w="$1" -v r="$2" -v h="$3" -v o="$4" -v rr="$5" -v rt="$6" 'BEGIN {
     t = int(w * r); t2 = w - h; if (t2 < t) t = t2;

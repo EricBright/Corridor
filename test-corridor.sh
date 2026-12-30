@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # test-corridor.sh — exercises strata-dsh-corridor.sh against a FAKE tree.
 #
-# It never touches the real ~/.dsh, ~/.strata, or the real repo baseline/.
-# Everything is redirected via CORRIDOR_* env overrides, then the
-# safety-critical behaviours are asserted:
+# It never touches the real ~/.dsh, ~/.strata, or the real repo baseline/. Everything is redirected via CORRIDOR_* env overrides, then the safety-critical behaviours are asserted:
 #
 #   1. list shows every profile with its gate verdict
 #   2. --dry-run writes nothing and prints its plan
@@ -23,9 +21,7 @@
 #  16. refusals (fp16 at >=256K) write nothing
 #  17. drift reasons are asserted in isolation (believed-window, patch ratio)
 #
-# Strengthened 2026-12-30 per docs/FALSIFIABILITY.md (Phase B.0 worklist):
-# the fixtures and assertions below were added so every mutant that survived
-# the audit is now killed by something specific.
+# Strengthened 2026-12-30 per docs/FALSIFIABILITY.md (Phase B.0 worklist): the fixtures and assertions below were added so every mutant that survived the audit is now killed by something specific.
 
 set -uo pipefail
 
@@ -40,8 +36,7 @@ mkdir -p "$ROOT/dsh/profiles/web" "$ROOT/strata/native-instances" \
          "$ROOT/install" "$ROOT/sessions/ws/sess1" "$ROOT/profiles" \
          "$ROOT/baseline" "$ROOT/logs" "$ROOT/back"
 
-# the shipped profiles live in the repo; copy them into the fake profile dir
-# so the test tree is hermetic and matches how a user's profiles/ dir looks
+# the shipped profiles live in the repo; copy them into the fake profile dir so the test tree is hermetic and matches how a user's profiles/ dir looks
 cp "$HERE/profiles/"*.env "$ROOT/profiles/"
 
 cat > "$ROOT/dsh/profiles/web/cordis.patch.yml" <<'EOF'
@@ -86,11 +81,7 @@ MARGIN_FLOOR=16384
 KV_MODE=int8
 EOF
 
-# Ratio 0.8 (not 0.75) so kv-fp16's rendered managed block is byte-different
-# from every other fixture block: a refusal that writes anything must then
-# change the patch content, which is what the write-absence diff below checks.
-# The fp16 rule keys on KV_MODE + window only, and the gate still passes at
-# ratio 0.8 (trigger 209715, margin_left 19661 >= 16384).
+# Ratio 0.8 (not 0.75) so kv-fp16's rendered managed block is byte-different from every other fixture block: a refusal that writes anything must then change the patch content, which is what the write-absence diff below checks. The fp16 rule keys on KV_MODE + window only, and the gate still passes at ratio 0.8 (trigger 209715, margin_left 19661 >= 16384).
 cat > "$ROOT/profiles/kv-fp16.env" <<'EOF'
 NAME=kv-fp16
 PROVIDER=p
@@ -104,8 +95,7 @@ MARGIN_FLOOR=16384
 KV_MODE=fp16
 EOF
 
-# KV fixture: fp8 is a UI-set token — apply must verify and warn, never write.
-# Same window/ratio as 256k-corridor so the patch ratio stays 0.75 downstream.
+# KV fixture: fp8 is a UI-set token — apply must verify and warn, never write. Same window/ratio as 256k-corridor so the patch ratio stays 0.75 downstream.
 cat > "$ROOT/profiles/kv-fp8.env" <<'EOF'
 NAME=kv-fp8
 PROVIDER=p
@@ -132,10 +122,7 @@ MAX_OUTPUT_TOKENS=32768
 MARGIN_FLOOR=16384
 EOF
 
-# Gate fixture: fails ONLY the margin leg. trigger 98304 + output 32768 +
-# margin 16384 = 147456 > window 131072 (margin_left 0 < 16384), while the
-# room leg passes (room 32768 >= minsum 16384). bad-margin fails both legs,
-# so neither was exercised in isolation before this fixture existed.
+# Gate fixture: fails ONLY the margin leg. trigger 98304 + output 32768 + margin 16384 = 147456 > window 131072 (margin_left 0 < 16384), while the room leg passes (room 32768 >= minsum 16384). bad-margin fails both legs, so neither was exercised in isolation before this fixture existed.
 cat > "$ROOT/profiles/gate-margin.env" <<'EOF'
 NAME=gate-margin
 PROVIDER=p
@@ -149,8 +136,7 @@ MARGIN_FLOOR=16384
 MIN_SUMMARY_TOKENS=16384
 EOF
 
-# Gate fixture: fails ONLY the room leg. trigger 117964 → room 13108 < minsum
-# 16384, while the margin leg passes (margin_left 4916 >= 4096).
+# Gate fixture: fails ONLY the room leg. trigger 117964 → room 13108 < minsum 16384, while the margin leg passes (margin_left 4916 >= 4096).
 cat > "$ROOT/profiles/gate-room.env" <<'EOF'
 NAME=gate-room
 PROVIDER=p
@@ -164,10 +150,7 @@ MARGIN_FLOOR=4096
 MIN_SUMMARY_TOKENS=16384
 EOF
 
-# Gate fixture: PASSES, and the headroom leg of the trigger formula binds:
-# trigger = 114688 (= W - headroom), NOT the ratio-leg value 117964. The room
-# sits exactly on the minsum boundary (16384 >= 16384). Every other profile in
-# the tree has W*ratio < W-headroom, so the headroom branch never ran.
+# Gate fixture: PASSES, and the headroom leg of the trigger formula binds: trigger = 114688 (= W - headroom), NOT the ratio-leg value 117964. The room sits exactly on the minsum boundary (16384 >= 16384). Every other profile in the tree has W*ratio < W-headroom, so the headroom branch never ran.
 cat > "$ROOT/profiles/bind-headroom.env" <<'EOF'
 NAME=bind-headroom
 PROVIDER=p
@@ -181,9 +164,7 @@ MARGIN_FLOOR=8192
 MIN_SUMMARY_TOKENS=16384
 EOF
 
-# Gate fixture: STRATA_CONTEXT is not one of Strata's dropdown values. Every
-# other leg would pass (trigger 67232 + output 8192 + margin 8192 <= 100000,
-# room 32768 >= 8192) — only the dropdown check can refuse this one.
+# Gate fixture: STRATA_CONTEXT is not one of Strata's dropdown values. Every other leg would pass (trigger 67232 + output 8192 + margin 8192 <= 100000, room 32768 >= 8192) — only the dropdown check can refuse this one.
 cat > "$ROOT/profiles/bad-window.env" <<'EOF'
 NAME=bad-window
 PROVIDER=p
@@ -210,9 +191,7 @@ export CORRIDOR_BASELINE_DIR="$ROOT/baseline"
 export CORRIDOR_LOG_DIR="$ROOT/logs"
 export CORRIDOR_POLL_SECS=2
 export CORRIDOR_NO_GIT=1
-# Hermeticity: pin the user-overrides layer at a nonexistent path so a real
-# ~/.config/strata-dsh-corridor/user-overrides.env on the host can never leak
-# into the suite. Section 12 points it at deliberate fixtures per-test.
+# Hermeticity: pin the user-overrides layer at a nonexistent path so a real ~/.config/strata-dsh-corridor/user-overrides.env on the host can never leak into the suite. Section 12 points it at deliberate fixtures per-test.
 export CORRIDOR_USER_OVERRIDES="$ROOT/no-such-user-overrides.env"
 
 # ---------------------------------------------------------------- harness
@@ -301,9 +280,7 @@ else
 fi
 
 # ---------------------------------------------------------------- 5. full apply
-# sleep so the instance write lands in a different second than the tree's
-# creation write: the stale-mtime race (our own edit write moving the mtime
-# before the KV write re-checks it) is otherwise timing-dependent.
+# sleep so the instance write lands in a different second than the tree's creation write: the stale-mtime race (our own edit write moving the mtime before the KV write re-checks it) is otherwise timing-dependent.
 sleep 1
 t "apply (full) succeeds" 0 apply 256k-corridor --skip-poll
 if [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "262144" ]]; then
@@ -412,10 +389,7 @@ run status 256k-corridor
 agrep "status shows KV quality line" "KV quality" "$OUT"
 
 # ---------------------------------------------------------------- 6c. isolated drift reasons
-# Isolated drift state: wall == profile window == 262144, but DSH's last
-# logged request believes 196608. Only the wall!=believed reason can fire,
-# which pins the verdict (not just the message) to that mismatch — and proves
-# `believed` is read from the session log rather than hardcoded.
+# Isolated drift state: wall == profile window == 262144, but DSH's last logged request believes 196608. Only the wall!=believed reason can fire, which pins the verdict (not just the message) to that mismatch — and proves `believed` is read from the session log rather than hardcoded.
 python3 - "$ROOT/sessions/ws/sess1/session.v4.jsonl.zstd" <<'PY'
 import sys
 p = sys.argv[1]
@@ -448,9 +422,7 @@ if [[ "$(val "$ROOT/strata/native-instances/inst-1.json")" == "131072" ]]; then
 else
   bad "128k-stable apply did not set 131072"
 fi
-# Ratio-mismatch state: the patch now carries 128k-stable's 0.7 while the
-# profile asks for 0.75; wall and believed agree at 262144, so the ratio
-# reason is the ONLY one that can fire.
+# Ratio-mismatch state: the patch now carries 128k-stable's 0.7 while the profile asks for 0.75; wall and believed agree at 262144, so the ratio reason is the ONLY one that can fire.
 runj status 256k-corridor --json
 rc=$?
 if (( rc == 1 )); then
@@ -482,8 +454,7 @@ fi
 t "gate-failing profile refused" 1 apply bad-margin --skip-poll
 agrep "refusal explains the gate" "fails the corridor gate" "$OUT"
 
-# each gate leg must refuse on its own (bad-margin fails two legs at once, so
-# it could never tell us WHICH leg is load-bearing)
+# each gate leg must refuse on its own (bad-margin fails two legs at once, so it could never tell us WHICH leg is load-bearing)
 t "margin-leg violator refused" 1 apply gate-margin --skip-poll
 agrep "refusal names the margin leg" "exceeds window" "$OUT"
 t "room-leg violator refused" 1 apply gate-room --skip-poll
@@ -534,9 +505,7 @@ jchk "list --json bind-headroom trigger (headroom leg binds)" "[p['trigger'] for
 jchk "list --json quality text present" "len([p for p in d['profiles'] if p.get('quality')]) > 0" "True"
 
 # ---------------------------------------------------------------- 12. config layers + #2090 classification
-# The chain is facts (repo defaults) → user overrides (~/.config/...) → CORRIDOR_*
-# env. Default runs above all pin CORRIDOR_USER_OVERRIDES at a nonexistent path,
-# so these tests exercise each layer deliberately instead of by accident.
+# The chain is facts (repo defaults) → user overrides (~/.config/...) → CORRIDOR_* env. Default runs above all pin CORRIDOR_USER_OVERRIDES at a nonexistent path, so these tests exercise each layer deliberately instead of by accident.
 
 # 12a. Missing facts layer: clear refusal, never a guess.
 mkdir -p "$ROOT/no-facts"
@@ -556,11 +525,7 @@ else
 fi
 jchk "user overrides beat facts (kv_quality)" "d['kv_quality']" "OVERRIDDEN-TEXT"
 
-# 12c. Env beats user overrides: the overrides file points DSH_HOME at a bogus
-# tree; CORRIDOR_DSH_HOME must win. CORRIDOR_PATCH_FILE is unset inside the
-# subshell so the patch location derives from DSH_HOME — the observable
-# consequence. If the overrides file leaked past the env layer, the patch file
-# would be missing and the verdict would DRIFT.
+# 12c. Env beats user overrides: the overrides file points DSH_HOME at a bogus tree; CORRIDOR_DSH_HOME must win. CORRIDOR_PATCH_FILE is unset inside the subshell so the patch location derives from DSH_HOME — the observable consequence. If the overrides file leaked past the env layer, the patch file would be missing and the verdict would DRIFT.
 printf 'DSH_HOME="%s/bogus-dsh"\n' "$ROOT" > "$ROOT/overrides2.env"
 out12c=$( unset CORRIDOR_PATCH_FILE
           CORRIDOR_USER_OVERRIDES="$ROOT/overrides2.env" bash "$SCRIPT" status 256k-corridor --json 2>/dev/null )
@@ -571,28 +536,21 @@ else
   bad "env beats user overrides (rc=$rc12c — overrides file leaked past the env layer?)"
 fi
 
-# 12d. Dropdown values come from facts: mutate a copy of the facts (drop 262144
-# and above); 256k-corridor must then fail the gate. Kills a hardcoded dropdown.
-# GNU cp -r onto a nonexistent destination copies the directory itself, which is
-# what the test needs; a different semantic would fail the jchk assertions below
-# loudly, never silently.
+# 12d. Dropdown values come from facts: mutate a copy of the facts (drop 262144 and above); 256k-corridor must then fail the gate. Kills a hardcoded dropdown. GNU cp -r onto a nonexistent destination copies the directory itself, which is what the test needs; a different semantic would fail the jchk assertions below loudly, never silently.
 # shellcheck disable=SC2336
 cp -r "$HERE/facts" "$ROOT/facts-mutated"
 sed -i "s/^STRATA_DROPDOWN_VALUES=.*/STRATA_DROPDOWN_VALUES='8192 32768 65536 131072'/" "$ROOT/facts-mutated/environment.env"
-# stderr goes to err.txt, not $OUT: cmd_list prints gate refusals via c_err
-# even in JSON mode, and the JSON contract is stdout-only (same split runj uses).
+# stderr goes to err.txt, not $OUT: cmd_list prints gate refusals via c_err even in JSON mode, and the JSON contract is stdout-only (same split runj uses).
 CORRIDOR_FACTS_DIR="$ROOT/facts-mutated" bash "$SCRIPT" list --json > "$OUT" 2>"$ROOT/err.txt"
 jchk "dropdown values come from facts (mutated facts refuse 262144)" \
   "[p['gate_ok'] for p in d['profiles'] if p['name']=='256k-corridor'][0]" "False"
 
-# 12e. Default classification: the untouched fake log's expert-slots line is
-# neither fatal nor an adaptation note — it lands in "other", not blessed away.
+# 12e. Default classification: the untouched fake log's expert-slots line is neither fatal nor an adaptation note — it lands in "other", not blessed away.
 bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1
 jchk "default classes: expert-slots line is other" "d['engine_warning_classes']['other']" "1"
 jchk "default classes: nothing fatal"              "d['engine_warning_classes']['fatal']" "0"
 
-# 12f. #2090 classification: with a fatal and an informational line in the log
-# window, the class counts split them; the human branch flags the fatal.
+# 12f. #2090 classification: with a fatal and an informational line in the log window, the class counts split them; the human branch flags the fatal.
 elog="$ROOT/install/strata-qwen4-35b-a3b-gsq-rco-q4_k_s.log"
 cp "$elog" "$elog.bak"
 cat >> "$elog" <<'EOF'
@@ -606,13 +564,26 @@ jchk "engine_warning_classes: other"           "d['engine_warning_classes']['oth
 bash "$SCRIPT" status 256k-corridor > "$OUT" 2>&1
 agrep "human status flags the fatal #2090" "FATAL #2090" "$OUT"
 
-# 12g. Classification signatures come from facts: with SIGNATURE_2090_INFO
-# neutered in the mutated facts, the informational line falls into "other".
+# 12g. Classification signatures come from facts: with SIGNATURE_2090_INFO neutered in the mutated facts, the informational line falls into "other".
 sed -i "s/^SIGNATURE_2090_INFO=.*/SIGNATURE_2090_INFO='nomatch-signature'/" "$ROOT/facts-mutated/environment.env"
 CORRIDOR_FACTS_DIR="$ROOT/facts-mutated" bash "$SCRIPT" status 256k-corridor --json > "$OUT" 2>&1
 jchk "classification signatures come from facts (info neutered)" "d['engine_warning_classes']['informational']" "0"
 jchk "neutered INFO signature moves the line to other"           "d['engine_warning_classes']['other']"          "2"
 cp "$elog.bak" "$elog" && rm "$elog.bak"
+
+# ---------------------------------------------------------------- 13. contract: additive-only key sets
+# The --json contract is additive-only: every documented key must stay present (a removal or rename fails these subset assertions), while new keys may be added freely. This is the machine-checked form of the rule ARCHITECTURE §7 records; the golden outputs (.golden-corridor, outside the repo) are the historical snapshot the schema evolves from.
+runj status 256k-corridor --json
+jchk "status --json contract keys all present (additive-only)" \
+  "{'schema','wall','believed','max_tokens','ratio_patch','instance','kv','kv_quality','profile','verdict','drift_reasons','warnings','engine_warnings','engine_warning_classes'} <= set(d.keys())" "True"
+# Note the recorded asymmetry: list's profile objects carry kv_quality (the profile's declared KV_MODE quality); status's profile objects do not — status reports the instance's current kv_quality at the top level instead. Adding the key to status would be a free additive change if Phase D ever wants symmetry.
+jchk "status --json profile keys all present (additive-only)" \
+  "{'name','window','trigger','cap','margin_left','room','risk','quality','cadence','gate_ok'} <= set(d['profile'].keys())" "True"
+runj list --json
+jchk "list --json contract keys all present (additive-only)" \
+  "{'schema','profiles'} <= set(d.keys())" "True"
+jchk "list --json profile keys all present (additive-only; kv_quality lives here)" \
+  "{'name','window','trigger','cap','margin_left','room','risk','quality','cadence','kv_quality','gate_ok'} <= set([p for p in d['profiles'] if p['name']=='256k-corridor'][0].keys())" "True"
 
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"

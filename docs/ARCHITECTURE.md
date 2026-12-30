@@ -37,7 +37,7 @@ This project has three layers and one seam:
 │  DOMAIN LOGIC (the deep module — the heart)                  │
 │  strata-dsh-corridor.sh + lib/corridor-common.sh             │
 │  gate arithmetic · refusals · KV rules · verdicts · drift    │
-│  102 assertions through this same interface                  │
+│  106 assertions through this same interface                  │
 └───────────────────────────┬─────────────────────────────────┘
                             │  reads facts from
 ┌───────────────────────────┴─────────────────────────────────┐
@@ -93,13 +93,13 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 
 ## 7. Quality gates (per language)
 
-"Done" means a passing full-tier receipt, not "it compiles." Adopt the `gates.toml` convention already used in CiteWell (one file declares the gate chain; the receipt records what ran). Linters map to the languages actually present:
+"Done" means a passing full-tier receipt, not "it compiles." The `gates.toml` convention from CiteWell is adopted in earnest: `gates.toml` declares the chain (a hand-written profile — this repo is bash, which the JS/Rust/Python auto-detection does not cover, and the suite lives at the repo root rather than in a `test/` directory), and the lint-skill's `gate.py` adds the ratchet, receipts, and policy checks. The commands are plain and portable: the repo stands on its own without the skill. Linters map to the languages actually present:
 
 | Layer | Language | Gate | Tool | Status |
 |---|---|---|---|---|
-| Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); 6 real findings fixed (f7ca378) — all three scripts lint-clean |
-| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 102 assertions (B.0-strengthened; 11/11 mutants killed; config-layer + classification tests) |
-| Logic | bash | contract | JSON schema assertions in suite | ✅ |
+| Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); 6 real findings fixed (f7ca378) — all three scripts lint-clean; gated via `gates.toml` with a shellcheck adapter (added to the lint-skill) and a floor of zero per code |
+| Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 106 assertions (B.0-strengthened; 11/11 mutants killed; config-layer + classification + contract key-set tests); frozen by the gate protocol |
+| Logic | bash | contract | JSON schema assertions in suite (§13 key sets) | ✅ additive-only, machine-checked |
 | GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
 | GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ clippy present (rustup) |
 | GUI | Rust | tests | `cargo test` | — (GUI tests pending) |
@@ -111,7 +111,11 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 
 **Ratchet discipline** (adopted 2026-12-30, user-introduced; precedent: CiteWell's `gates.toml` — "the floor starts there and only goes down", with a protected `baseline.json` and `tools/policy-exceptions.txt`): every gate carries a recorded floor for its defect count, and the floor may stay steady or go down, never up — new findings turn the gate red, fixes lower the floor. Defects accepted for now live in a protected exceptions register, each entry with a reason, a date, and a review trigger; a register without review ossifies. Two refinements on the raw concept: floors are per-finding-code, not just aggregate (an aggregate "stayed steady" can hide a swap — fix two, add two of a different kind), and runtime state is never ratcheted, because drift reasons and corridor alignment are freshly probed each run, not debt.
 
-Applied here: the shellcheck floor aims for zero — the six real findings are all fixable now (PROGRESS.md worklist), and false positives become in-code suppressions with reasons (`# shellcheck disable=SCxxxx # why`) rather than baseline entries. A baseline file only pays for itself when legacy debt is too big to fix immediately (CiteWell started at 909 findings); ours is six. The falsifiability audit (§8) adds a second ratchet: assertion count may only grow, and removing or weakening a test requires a recorded verdict reason — that guards the classic cheat of deleting a test to go green. Phase C's `gates.toml` encodes the floors and the exceptions register.
+Applied here: the shellcheck floor aims for zero — the six real findings were all fixable now, and false positives become in-code suppressions with reasons (`# shellcheck disable=SCxxxx # why`) rather than baseline entries. A baseline file only pays for itself when legacy debt is too big to fix immediately (CiteWell started at 909 findings); ours was six, and the adopted floor is zero per code over 3 files in scope (`.gates/baseline.json`). The falsifiability audit (§8) adds a second ratchet: assertion count may only grow, and removing or weakening a test requires a recorded verdict reason — that guards the classic cheat of deleting a test to go green. Phase C encoded the whole discipline: `gates.toml` + the floor, adopted and pinned; the exceptions register for this repo is the in-code reason-tagged suppressions (three, committed) plus the `accept-tests` trail — the runner refuses any changed line of the frozen suite without a recorded reason, so every test edit, even a strengthening one, leaves written evidence. Two honest gaps recorded in AGENTS.md: the runner's suppression scan does not cover bash (`# shellcheck disable` is invisible to it — the protection is manual), and there is no type checker to run (declared `[absent]`).
+
+**Contract discipline** (Phase C): the `--json` output is a contract with scripts and humans as consumers today and the GUI tomorrow, so it is **additive-only**: documented keys may never be removed or renamed, and new keys may be added freely. The rule is enforced in three places, not one: the suite's key-set assertions (section 13 — a removal or rename turns the suite red, additions are free), the frozen test file (the runner refuses any changed line of `test-corridor.sh` without a recorded `accept-tests` reason, so the assertions cannot be quietly weakened), and the golden outputs (`.golden-corridor/NOTES.md`, outside the repo — the historical snapshot each schema evolution diffs against). A breaking change requires a schema version bump (`corridor-status/v2`) and the owner's decision. The optional JSON `watch` form is deliberately deferred to Phase D: designing the event shape before the GUI's consumption needs are concrete invites a schema we immediately revise, and additive-only makes adding it later safe and cheap.
+
+**Receipt discipline:** every handoff runs `gate.py run --tier full` followed by `gate.py verify`; the receipt binds the outcome to the tree's content hash, so "it passed earlier" is not "it passes now." Receipts are local evidence (`.gates/receipts/`, gitignored); the floor is the committed memory.
 
 ## 8. Test falsifiability
 
@@ -136,7 +140,7 @@ Verdicts are recorded **in this project's docs**, never in the skill.
 | **A** | This architecture doc + change playbook (§10) | Committed, indexed in README | No |
 | **B.0** | Falsifiability audit of the bash suite (§8) — ✅ done 2026-12-30 | Verdicts recorded ([FALSIFIABILITY.md](FALSIFIABILITY.md)); 11/11 survivors killed by the 88-assertion suite; nothing deleted | No |
 | **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) — ✅ done 2026-12-30 (commit `2fd3e57`): three-layer config live, `list --json` byte-identical, `#2090` classification added as `engine_warning_classes`, suite 102/102 | Suite green + identical JSON + docs updated | No |
-| **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline; optional JSON `watch` | Rules in doc + tests | No |
+| **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline — ✅ done 2026-12-30: gates.toml + floor adopted (lint-skill runner; shellcheck adapter added to the skill + bash pack), suite §13 key-set assertions (106/106), AGENTS.md, first receipts verified; JSON `watch` deferred to Phase D with reason (design against the GUI's real needs; additive-only makes it safe later) | Rules in doc + tests | No |
 | **D** | GUI adapter (skin decision here): eframe under vetting protocol, themed Plasma-like; "no facts in UI" lint; clippy/fmt gates | Smoke test + README/runbook + receipt | **Yes** |
 | **E** | Archive v2 (session-archive ritual) | Tagged snapshot | No |
 

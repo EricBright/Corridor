@@ -1,18 +1,19 @@
 # PROGRESS — strata-dsh-corridor
 
-**Version:** v1 (2026-12-30) · **Tests:** 102/102 (`test-corridor.sh`, fake tree; B.0-strengthened; Phase B config-layer tests) · **Entry point:** [README.md](README.md)
+**Version:** v1 (2026-12-30) · **Tests:** 106/106 (`test-corridor.sh`, fake tree; B.0-strengthened; Phase B config + Phase C contract tests) · **Entry point:** [README.md](README.md)
 
 ## Current state (verified 2026-12-30 ~03:00 AST, this machine)
 
 | Item | State |
 |---|---|
-| Toolkit: `list` / `status` / `apply` / `revert` / `snapshot` / `watch` + `--json` | complete, committed, 102/102 tested |
+| Toolkit: `list` / `status` / `apply` / `revert` / `snapshot` / `watch` + `--json` | complete, committed, 106/106 tested |
 | Live corridor | ALIGNED — wall 262,144 = believed 262,144; ratio 0.75; output cap 32,768; KV automatic (resolves INT8); instance `1b3a2642-0c0f…` |
 | Pressure compaction | **validated live end-to-end**: fired under the 0.75 policy (session events seq 742/743/745); engine prompt dropped 224,807 → 56,297 tokens (engine log, 2026-12-30 ~03:00) |
 | GUI | **route decided: Path A — egui/eframe in Rust** (D2; ARCHITECTURE.md §6); dormant scaffold in `gui/` (eframe 0.32, never compiled; refresh to 0.37 during vetting) |
 | Baselines | shipped known-good (`shipped/known-good.env`) + captured `pristine` (git-tagged, commit aabd17a) |
 | Quality gates | shellcheck clean on all three scripts; B.0 falsifiability audit complete — 19 mutants, 11 survivors, all 11 killed by the strengthened suite ([docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md)) |
 | Config layers | three-layer chain live: `facts/*.env` (repo defaults) → `~/.config/strata-dsh-corridor/user-overrides.env` (this machine; GUI will write it) → `CORRIDOR_*` env (tests). No hardcoded fallbacks; missing facts refuse clearly. `status --json` gained `engine_warning_classes` (fatal/informational/other #2090 split) |
+| Quality gates | adopted: `gates.toml` + `.gates/baseline.json` (lint floor: zero per finding-code, 3 files in scope) + `AGENTS.md`; lint-skill `gate.py` supplies the ratchet, receipts, and frozen-suite policy; shellcheck adapter + bash pack added to the skill |
 
 ## Tonight (2026-12-29/30 session) — what happened
 
@@ -35,6 +36,7 @@
 8. The six real shellcheck findings fixed; CLI, lib, and suite are lint-clean (shellcheck 0.12.0).
 9. User observation recorded (RUNBOOK "Concurrent sessions and subagents"): the main session's fill stays still while a background subagent's Strata-side count climbs — expected (separate contexts), but whether subagent sessions inherit the managed compaction policy is **unverified**; watch a long-running subagent cross ~196K without compacting. Queued for Phase B: classify the `#2090` variants (informational chunk-loan vs fatal no-chunk-fits) so `status` distinguishes harmless from actionable engine warnings.
 10. Phase B complete: incidental facts (ports, paths, log patterns, dropdown values, KV quality prose) extracted from code into `facts/environment.env` + `facts/models.env`, with the user-overrides layer (`~/.config/strata-dsh-corridor/user-overrides.env`, outside the repo — the app stays host-agnostic: move the HDD or rename a folder and only the overrides change) and `CORRIDOR_*` env kept as the test hook. Hardcoded fallbacks removed; the toolkit refuses when the facts layer is incomplete. **Stage-1 gate passed:** `list --json` byte-identical to the pre-extraction golden; `status --json` differs only in the new `engine_warning_classes` field and the live log's grown contents. The `#2090` classification landed additively — and the live log supplied the fuel: a third variant (prompt-chunk shrink, first seen under the concurrent subagent load) classifies as informational. Suite 88 → **102/102**; all three scripts lint-clean. Golden baseline re-captured with a provenance note (`.golden-corridor/NOTES.md`, outside the repo). Also confirmed installed: `cargo-deny` 0.22.3 and `cargo-vet` 0.10.5 — the Phase D vetting tools are ready when the protocol starts.
+11. Phase C complete: the gate protocol is adopted. `gates.toml` is a hand-written profile (the repo is bash — the skill's JS/Rust/Python auto-detection does not cover it, and the suite sits at the repo root), carrying a shellcheck lint gate (the skill gained a shellcheck adapter + a `bash.md` pack recording the multi-input analysis trap and the suppression-scan gap) and the suite as a fast-tier test gate (it takes seconds, so the edit loop carries behavior feedback). Floor measured at **zero per finding-code** over 3 files in scope, committed as `.gates/baseline.json`, pinned via `adopt`. `AGENTS.md` carries the agent-facing contract. Suite section 13 codifies the additive-only JSON contract as machine-checked key-set assertions — and immediately earned its keep by catching a real asymmetry: list's profile objects carry `kv_quality`, status's do not (recorded in the test comment, not "fixed" — additive-only makes it free to add later if the GUI wants symmetry). Suite 102 → **106/106**. JSON `watch` deferred to Phase D with reason recorded (design against the GUI's real consumption needs; the additive-only rule makes it safe later). First receipts: fast, full, and `verify` all green on the committed tree.
 
 ## Decided — GUI route: Path A, egui/eframe in Rust (2026-12-30 daytime)
 
@@ -55,8 +57,8 @@ User context that shapes the choice: non-programmer, quality-conscious, security
 
 1. Read this file, then the [README.md](README.md) documentation index.
 2. Re-verify live state: `bash strata-dsh-corridor.sh status 256k-corridor --json` — expect `ALIGNED`. Numbers may legitimately differ if the user changed Strata/Cherry Studio since; `status` names the drifting knob.
-3. `bash test-corridor.sh` → expect 102/102 before committing anything.
-4. Route is decided (Path A — egui/Rust; DECISIONS.md D2). Phase B.0 ✅ (docs/FALSIFIABILITY.md) and Phase B ✅ (three-layer config + `#2090` classification; commit `2fd3e57`). Next per [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9: **Phase C** contract discipline (`gates.toml` + ratchet floors per ARCHITECTURE §7; additive-only JSON rule codified) → **Phase D** the egui GUI. The subagent policy-inheritance check stays open (RUNBOOK "Concurrent sessions and subagents") — it settles itself on the next long-running subagent.
+3. `bash test-corridor.sh` → expect 106/106 before committing anything. When editing, follow [AGENTS.md](AGENTS.md): `gate.py start` before the first edit, `gate.py run` after each batch, `gate.py accept-tests --reason` for any change to the suite (bash has no imports — every changed line is a decision), full tier + `verify` before handoff.
+4. Route is decided (Path A — egui/Rust; DECISIONS.md D2). Phase B.0 ✅ (docs/FALSIFIABILITY.md), Phase B ✅ (three-layer config + `#2090` classification; commit `2fd3e57`), Phase C ✅ (gates adopted; contract codified; commit `e1a2b3c` — verify with `git log`). Next per [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9: **Phase D** — the egui GUI under the D2 vetting protocol (cargo-deny/cargo-vet ready). The subagent policy-inheritance check stays open (RUNBOOK "Concurrent sessions and subagents") — it settles itself on the next long-running subagent.
 5. **Phase D (egui GUI):** follow D2's vetting protocol steps 1–4 *before any compile* — fetch from upstream `emilk/egui`, audit build-script/network/FFI, user review, `cargo vendor` + pinned lock, then build. Refresh the `gui/` scaffold (eframe 0.32 → 0.37) during vetting. Packaging: AppImage via `appimagetool` (`/usr/local/bin`), CiteWell convention (`dist/<Name>-x86_64.AppImage` + `.sha256`).
 
 ## Key numbers (measured 2026-12-30, this machine, conditions labeled)
@@ -70,7 +72,8 @@ User context that shapes the choice: non-programmer, quality-conscious, security
 | Decode speed, 131K vs 256K window | 80–93 tok/s in both | engine log prompts 2026-12-30 (full evidence: [docs/QUALITY.md](docs/QUALITY.md)) |
 | VRAM free at request start | 482 MiB @131K (reserve 512) · 873 MiB @256K (reserve 896) | engine log WARNING lines — both below reserve |
 | eframe 0.32.3 dependency tree | 396 packages | `gui/Cargo.lock` ≡ `disk-migration/automation/gui/Cargo.lock` (package-name sets identical modulo feature diffs) |
-| Test assertions | 102 | `test-corridor.sh`, fake tree; B.0-strengthened (11/11 mutants killed) + Phase B config-layer and `#2090` classification tests, 2026-12-30 |
+| Test assertions | 106 | `test-corridor.sh`, fake tree; B.0-strengthened (11/11 mutants killed) + Phase B config/`#2090` + Phase C contract key-set tests, 2026-12-30 |
+| Lint floor | 0 findings per code; 3 files in scope | `.gates/baseline.json` (adopted 2026-12-30, pinned) |
 | Ports | 47831 serving API (`n_ctx` ground truth) · 18500 Strata UI · 39105 Cherry Studio API · 47832 no public routes | probed 2026-12-30 |
 | Host toolchain inventory | `rustup`, `gcc`/`binutils`, `zsync`, `pillow`, `zstd`, X11 runtime libs present — toolchain is not a blocker for either GUI route | `My_AI_Tools/Brew_and_Casks_list.md` (regenerate with `list_Brew_and_Cask.sh`, 2026-12-30) |
 

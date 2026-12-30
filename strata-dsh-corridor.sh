@@ -36,8 +36,7 @@ source "$CORRIDOR_DIR/lib/corridor-common.sh"
 FACTS_DIR="${CORRIDOR_FACTS_DIR:-$CORRIDOR_DIR/facts}"
 USER_OVERRIDES="${CORRIDOR_USER_OVERRIDES:-${XDG_CONFIG_HOME:-$HOME/.config}/strata-dsh-corridor/user-overrides.env}"
 
-# Layer 1: facts (repo-shipped defaults). Both files are required: the toolkit
-# refuses rather than guessing when a fact is missing.
+# Layer 1: facts (repo-shipped defaults). Both files are required: the toolkit refuses rather than guessing when a fact is missing.
 for _ff in environment.env models.env; do
   [[ -f "$FACTS_DIR/$_ff" ]] || c_die "facts/$_ff not found — the toolkit cannot run without its facts layer"
 done
@@ -45,8 +44,7 @@ done
 source "$FACTS_DIR/environment.env"
 # shellcheck source=/dev/null
 source "$FACTS_DIR/models.env"
-# Every variable the code consumes must be present after sourcing (overrides can
-# only add or replace, never unset, so checking here covers the whole chain).
+# Every variable the code consumes must be present after sourcing (overrides can only add or replace, never unset, so checking here covers the whole chain).
 for _v in MODELS_URL STRATA_INSTALL DSH_HOME STRATA_DATA ENGINE_LOG_PATTERN \
           SESSION_LOG_PATTERNS ENGINE_WARN_PATTERN WATCH_PATTERN STRATA_DROPDOWN_VALUES \
           SIGNATURE_2090_FATAL SIGNATURE_2090_INFO \
@@ -62,8 +60,7 @@ if [[ -f "$USER_OVERRIDES" ]]; then
   source "$USER_OVERRIDES"
 fi
 
-# Layer 3: CORRIDOR_* env overrides (test hook; highest precedence)
-# The facts/overrides above set the defaults; CORRIDOR_* wins if set.
+# Layer 3: CORRIDOR_* env overrides (test hook; highest precedence) The facts/overrides above set the defaults; CORRIDOR_* wins if set.
 DSH_HOME="${CORRIDOR_DSH_HOME:-$DSH_HOME}"
 PATCH_FILE="${CORRIDOR_PATCH_FILE:-$DSH_HOME/profiles/web/cordis.patch.yml}"
 STRATA_DATA="${CORRIDOR_STRATA_DATA:-$STRATA_DATA}"
@@ -182,8 +179,7 @@ write_block() { # write_block <tmpfile-with-block>  (idempotent marker replaceme
 
 discover_session_log() {
   [[ -n "$SESSION_LOG" && -f "$SESSION_LOG" ]] && { printf '%s' "$SESSION_LOG"; return 0; }
-  # Filename patterns come from facts (SESSION_LOG_PATTERNS, space-separated);
-  # DSH's naming has changed across versions, so the list carries the variants.
+  # Filename patterns come from facts (SESSION_LOG_PATTERNS, space-separated); DSH's naming has changed across versions, so the list carries the variants.
   local f names=() p
   for p in ${SESSION_LOG_PATTERNS:-}; do
     (( ${#names[@]} )) && names+=(-o)
@@ -204,9 +200,7 @@ discover_engine_log() {
   local id short
   id=$(json_field "$(fetch_models_json)" id) || return 1
   short="${id##*:}"
-  # The facts pattern is a generic glob (strata-*.log); the model suffix narrows it.
-  # `ls -t` is the concise mtime-sort idiom for "latest engine log"; the glob is
-  # tool-generated, so ls's parsing pitfalls cannot bite here.
+  # The facts pattern is a generic glob (strata-*.log); the model suffix narrows it. `ls -t` is the concise mtime-sort idiom for "latest engine log"; the glob is tool-generated, so ls's parsing pitfalls cannot bite here.
   # shellcheck disable=SC2012
   ls -t "$STRATA_INSTALL"/"${ENGINE_LOG_PATTERN//\*/$short}" 2>/dev/null | head -1
 }
@@ -375,10 +369,7 @@ cmd_status() { # cmd_status [profile] [--json]
     fi
     local warn_json="[]" warn_classes='{"fatal":0,"informational":0,"other":0}'
     if [[ -n "$elog" && -f "$elog" ]]; then
-      # The displayed window is the latest three matching lines; the class counts
-      # cover the same window, so the numbers always describe the array shown.
-      # Signatures come from facts: fatal = request stuck (act), informational =
-      # the slot manager adapting (no action), other = unrecognized (not blessed).
+      # The displayed window is the latest three matching lines; the class counts cover the same window, so the numbers always describe the array shown. Signatures come from facts: fatal = request stuck (act), informational = the slot manager adapting (no action), other = unrecognized (not blessed).
       local -a wlines=()
       mapfile -t wlines < <(grep -aE "$ENGINE_WARN_PATTERN" "$elog" 2>/dev/null | tail -3)
       if (( ${#wlines[@]} > 0 )); then
@@ -393,9 +384,7 @@ cmd_status() { # cmd_status [profile] [--json]
         warn_classes=$(printf '{"fatal":%d,"informational":%d,"other":%d}' "$nf" "$ni" "$no")
       fi
     fi
-    # Verdict mirrors the human branch's conditions exactly:
-    #   wall != believed, gate failure, wall != profile window, ratio mismatch -> DRIFT.
-    #   output-cap / KV mismatches are soft warnings, never drift.
+    # Verdict mirrors the human branch's conditions exactly: wall != believed, gate failure, wall != profile window, ratio mismatch -> DRIFT. output-cap / KV mismatches are soft warnings, never drift.
     local verdict="ALIGNED"
     local -a drift_reasons=() soft_warnings=()
     if [[ -n "$wall" && -n "$believed" && "$wall" != "$believed" ]]; then
@@ -458,8 +447,7 @@ cmd_status() { # cmd_status [profile] [--json]
     if [[ -n "$warn" ]]; then
       printf '\n  %sengine log warnings (latest):%s\n' "$C_DIM" "$C_RST"
       printf '%s\n' "$warn" | sed 's/^/    /' | cut -c1-160
-      # The fatal signature is the one that means the request is stuck; the
-      # informational variants are the slot manager adapting. Say which we saw.
+      # The fatal signature is the one that means the request is stuck; the informational variants are the slot manager adapting. Say which we saw.
       if grep -aqE "$SIGNATURE_2090_FATAL" <<< "$warn"; then
         printf '    %sFATAL #2090 above — the request is stuck; see RUNBOOK.%s\n' "$C_RED" "$C_RST"
       fi
@@ -535,8 +523,7 @@ cmd_apply() { # cmd_apply <profile> [--dry-run] [--verify-only] [--skip-poll] [-
   if [[ -n "$inst" && $verify_only -eq 0 ]]; then
     if edit_instance_max_context "$inst" "$PF_W" "$m1"; then
       c_ok "instance file updated: --max-context $PF_W"
-      # our own write just moved the mtime; re-arm the guard so the KV write
-      # below is not refused as a "concurrent edit" (stale-mtime race)
+      # our own write just moved the mtime; re-arm the guard so the KV write below is not refused as a "concurrent edit" (stale-mtime race)
       m1=$(mtime_of "$inst")
       apply_kv_mode "$inst" "$m1"
     fi
@@ -559,8 +546,7 @@ cmd_apply() { # cmd_apply <profile> [--dry-run] [--verify-only] [--skip-poll] [-
     c_info "    (compaction policy is already live; only the window needs the restart.)"
   fi
   printf '\n'
-  # apply's contract is "I wrote what I could"; a DRIFT verdict here is expected
-  # until the Strata reload lands and DSH's next request re-resolves the window.
+  # apply's contract is "I wrote what I could"; a DRIFT verdict here is expected until the Strata reload lands and DSH's next request re-resolves the window.
   cmd_status "$prof" || c_warn "DRIFT above — expected until the Strata reload lands; re-run '$0 status' after"
 }
 
@@ -594,9 +580,7 @@ cmd_revert() { # cmd_revert [--to <tag>] [--verify-only] [--skip-poll]
     esac
   done
   if [[ -z "$to" ]]; then
-    # The old tag check (`git_do tag --list pristine | grep -qx pristine`) was dead code: git_do
-    # swallows all output (>/dev/null 2>&1), so grep always read nothing. The directory is the real
-    # source of truth — snapshot and auto-capture always create it alongside the tag.
+    # The old tag check (`git_do tag --list pristine | grep -qx pristine`) was dead code: git_do swallows all output (>/dev/null 2>&1), so grep always read nothing. The directory is the real source of truth — snapshot and auto-capture always create it alongside the tag.
     if [[ -d "$BASELINE_DIR/pristine" ]]; then to="pristine"
     else to="shipped"; fi
   fi
