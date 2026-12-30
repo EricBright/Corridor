@@ -1,9 +1,13 @@
+# shellcheck shell=bash
 # corridor-common.sh — shared helpers for strata-dsh-corridor.
 # Sourced by strata-dsh-corridor.sh and by test-corridor.sh.
 # Keep it dependency-light: bash, grep, awk, sed, python3 (JSON only).
 
 # ---------------------------------------------------------------- palette
 
+# The palette is consumed by the sourcing script, not this file; standalone analysis
+# cannot see cross-file use, hence the disable.
+# shellcheck disable=SC2034
 if [[ -t 1 ]]; then
   C_BLD=$'\033[1m'; C_DIM=$'\033[2m'; C_RED=$'\033[31m'
   C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_RST=$'\033[0m'

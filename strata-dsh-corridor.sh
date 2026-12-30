@@ -52,11 +52,11 @@ BLOCK_BEGIN='# >>> strata-dsh-corridor:managed begin >>>'
 BLOCK_END='# <<< strata-dsh-corridor:managed end <<<'
 
 # profile fields loaded into PF_* by load_profile
-PF_NAME= PF_PROVIDER= PF_MODEL= PF_W= PF_DSH_W= PF_RATIO= PF_HEADROOM=
-PF_MAXOUT= PF_MARGIN= PF_MINSUM= PF_RETAINTAIL= PF_RETAINRATIO= PF_RISK= PF_NOTE=
-PF_QUALITY=
-IF_MODEL=
-TRIGGER= CAP= MARGIN_LEFT= ROOM=
+PF_NAME='' PF_PROVIDER='' PF_MODEL='' PF_W='' PF_DSH_W='' PF_RATIO='' PF_HEADROOM=''
+PF_MAXOUT='' PF_MARGIN='' PF_MINSUM='' PF_RETAINTAIL='' PF_RETAINRATIO='' PF_RISK='' PF_NOTE=''
+PF_QUALITY=''
+IF_MODEL=''
+TRIGGER='' CAP='' MARGIN_LEFT='' ROOM=''
 
 # ---------------------------------------------------------------- helpers
 
@@ -100,7 +100,6 @@ load_profile() { # load_profile <name|path.env>
   PF_NOTE="${NOTE:-}"
   PF_KV="${KV_MODE:-automatic}"
   PF_QUALITY="${QUALITY_NOTE:-}"
-  PROFILE_FILE="$f"
 }
 
 gate_check() { # sets TRIGGER CAP MARGIN_LEFT ROOM; returns 0 when the profile is coherent
@@ -167,6 +166,9 @@ discover_engine_log() {
   local id short
   id=$(json_field "$(fetch_models_json)" id) || return 1
   short="${id##*:}"
+  # `ls -t` is the concise mtime-sort idiom for "latest engine log"; the glob is
+  # tool-generated (strata-<model-suffix>.log), so ls's parsing pitfalls cannot bite here.
+  # shellcheck disable=SC2012
   ls -t "$STRATA_INSTALL"/strata-"$short".log 2>/dev/null | head -1
 }
 
@@ -252,8 +254,8 @@ cmd_list() {
   local a
   for a in "$@"; do [[ "$a" == "--json" ]] && json=1; done
   (( ! json )) && banner
-  (( ! json )) && printf '\n  %sprofile%-22s %s%9s %10s %10s %9s %s%s\n' "$C_DIM" "" "$C_RST" "window" "trigger" "cap" "margin" "risk"
-  local f name risk w profiles_json="[" first=1
+  (( ! json )) && printf '\n  %sprofile%-22s %s%9s %10s %10s %9s %s\n' "$C_DIM" "" "$C_RST" "window" "trigger" "cap" "margin" "risk"
+  local f name profiles_json="[" first=1
   for f in "$PROFILES_DIR"/*.env; do
     [[ -f "$f" ]] || continue
     name="$(basename "$f" .env)"
@@ -512,7 +514,7 @@ cmd_snapshot() { # cmd_snapshot [tag]
   for f in "$INSTANCES_DIR"/*.json; do
     [[ -f "$f" ]] && cp "$f" "$BASELINE_DIR/$tag/instances/"
   done
-  c_ok "captured baseline '$tag' (patch + $(ls "$BASELINE_DIR/$tag/instances" 2>/dev/null | wc -l) instance files)"
+  c_ok "captured baseline '$tag' (patch + $(find "$BASELINE_DIR/$tag/instances" -maxdepth 1 -type f 2>/dev/null | wc -l) instance files)"
   if git_do add baseline/"$tag" && git_do commit -m "corridor baseline: $tag" && git_do tag -f "$tag"; then
     c_ok "committed and tagged '$tag' in git"
   else
@@ -532,7 +534,10 @@ cmd_revert() { # cmd_revert [--to <tag>] [--verify-only] [--skip-poll]
     esac
   done
   if [[ -z "$to" ]]; then
-    if git_do tag --list pristine | grep -qx pristine || [[ -d "$BASELINE_DIR/pristine" ]]; then to="pristine"
+    # The old tag check (`git_do tag --list pristine | grep -qx pristine`) was dead code: git_do
+    # swallows all output (>/dev/null 2>&1), so grep always read nothing. The directory is the real
+    # source of truth — snapshot and auto-capture always create it alongside the tag.
+    if [[ -d "$BASELINE_DIR/pristine" ]]; then to="pristine"
     else to="shipped"; fi
   fi
   banner
@@ -543,7 +548,8 @@ cmd_revert() { # cmd_revert [--to <tag>] [--verify-only] [--skip-poll]
   [[ -f "$PATCH_FILE" ]] || c_die "patch file not found: $PATCH_FILE"
 
   mkdir -p "$LOG_DIR/backups"
-  local backup_dir="$LOG_DIR/backups/revert-$(ts)"
+  local backup_dir
+  backup_dir="$LOG_DIR/backups/revert-$(ts)"
   mkdir -p "$backup_dir"
   cp "$PATCH_FILE" "$backup_dir/cordis.patch.yml"
 
