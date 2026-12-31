@@ -3,3 +3,5 @@ logs/
 # (.gates/baseline.json IS committed — it is the ratchet's memory.)
 .gates/receipts/
 .gates/session.json
+
+corridor-gui-mockups/
