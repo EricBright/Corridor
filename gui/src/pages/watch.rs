@@ -29,7 +29,17 @@ impl crate::CorridorApp {
                         .range(5..=600)
                         .speed(5.0)
                         .prefix("watch for ")
-                        .suffix(" seconds"),
+                        .suffix(" seconds")
+                        // A floor for both modes. In edit mode the field is a
+                        // TextEdit with desired_width(0.0) — "as small as
+                        // possible, like the button" — floored at the style's
+                        // interact_size (40x20), so clicking the wide
+                        // "watch for 60 seconds" button collapsed it to a
+                        // tiny box (the owner's mark, 2026-12-31). The button
+                        // mode's content already exceeds this floor, so the
+                        // at-rest look is unchanged; the edit field is now a
+                        // stable 120x30.
+                        .min_size(egui::vec2(120.0, 30.0)),
                 );
                 ui.add_space(10.0);
                 if widgets::button(ui, "Start watching", widgets::Btn::Secondary, !self.busy()).clicked() {

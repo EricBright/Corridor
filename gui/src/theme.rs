@@ -88,7 +88,18 @@ fn visuals() -> egui::Visuals {
     v.extreme_bg_color = BG;
     v.faint_bg_color = SURFACE2;
     v.hyperlink_color = ACCENT;
-    v.selection.bg_fill = ACCENT;
+    // The selection block is a dark blue and the glyphs over it are ACCENT.
+    // egui paints selected text with selection.stroke.color over a
+    // selection.bg_fill rectangle (paint_text_selection), so the two must
+    // contrast: with both set to ACCENT the digits inside an edit field were
+    // blue-on-blue — the owner's 2026-12-31 screenshot showed a "blue filled
+    // square" with the number invisible until a second click deselected it.
+    // The stroke keeps its second role as the focused text edit's frame
+    // outline ("while focused, the frame is outlined in the selection
+    // color"), so ACCENT there also keeps the focus ring bright. Verified the
+    // app has no sliders, progress bars or selected-class buttons, whose
+    // fills would also read these two colors.
+    v.selection.bg_fill = Color32::from_rgb(0x1e, 0x3c, 0x4c); // ACCENT over BG, a quarter
     v.selection.stroke = Stroke::new(1.0, ACCENT);
 
     v.widgets.inactive.bg_fill = SURFACE2;
