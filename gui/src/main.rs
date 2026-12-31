@@ -453,7 +453,13 @@ impl eframe::App for CorridorApp {
             .frame(
                 egui::Frame::default()
                     .fill(theme::SURFACE)
-                    .stroke(egui::Stroke::new(1.0, theme::LINE)),
+                    .stroke(egui::Stroke::new(1.0, theme::LINE))
+                    // One rail padding for the whole sidebar: the branding
+                    // icon, the nav rows' highlight and the bottom rule all
+                    // sit inside it, and the live block is indented below to
+                    // the nav rows' text column so the rail keeps a single
+                    // left edge for its text instead of two.
+                    .inner_margin(egui::Margin { left: 16, right: 16, top: 0, bottom: 0 }),
             )
             .show(ui, |ui| self.ui_sidebar(ui));
 
@@ -466,7 +472,14 @@ impl eframe::App for CorridorApp {
             .show(ui, |ui| self.ui_statusbar(ui));
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::default().fill(theme::BG))
+            // A page margin, so the header and the cards share one deliberate
+            // left column and the content stops crowding the sidebar divider
+            // and the window's right edge.
+            .frame(
+                egui::Frame::default()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::same(24)),
+            )
             .show(ui, |ui| match self.page {
                 Page::Status => self.page_status(ui),
                 Page::Corridors => self.page_corridors(ui),
@@ -516,45 +529,52 @@ impl CorridorApp {
         }
 
         // The live block sits toward the bottom of the rail, like the
-        // mockups: push it down with whatever space is left, never less.
-        ui.add_space((ui.available_height() - 130.0).max(0.0));
-        ui.label(
-            egui::RichText::new("LIVE STATE")
-                .size(theme::CARD_HEADING)
-                .color(theme::MUTED)
-                .strong(),
-        );
-        ui.add_space(6.0);
-        match &self.status {
-            Some(s) => {
-                let aligned = s.verdict == "ALIGNED";
-                widgets::pill(
-                    ui,
-                    if aligned { "ALIGNED" } else { "DRIFT" },
-                    if aligned { theme::OK } else { theme::DANGER_TEXT },
+        // mockups: push it down with whatever space is left, never less. The
+        // 150 reserves the live block *and* the rule and footer beneath it;
+        // at 130 the footer fell past the panel's edge and never appeared.
+        ui.add_space((ui.available_height() - 150.0).max(0.0));
+        ui.horizontal(|ui| {
+            ui.add_space(20.0);
+            ui.vertical(|ui| {
+                ui.label(
+                    egui::RichText::new("LIVE STATE")
+                        .size(theme::CARD_HEADING)
+                        .color(theme::MUTED)
+                        .strong(),
                 );
                 ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(format!(
-                        "wall {} · ratio {}",
-                        s.wall.map(crate::fmt_tokens).unwrap_or_default(),
-                        s.ratio_patch.map(|r| r.to_string()).unwrap_or_default(),
-                    ))
-                    .size(theme::META)
-                    .color(theme::MUTED),
-                );
-                ui.label(
-                    egui::RichText::new(format!("checked {}", crate::ago(self.last_refresh)))
-                        .size(theme::META)
-                        .color(theme::FAINT),
-                );
-            }
-            None => {
-                ui.label(
-                    egui::RichText::new("no data yet").size(theme::META).color(theme::FAINT),
-                );
-            }
-        }
+                match &self.status {
+                    Some(s) => {
+                        let aligned = s.verdict == "ALIGNED";
+                        widgets::pill(
+                            ui,
+                            if aligned { "ALIGNED" } else { "DRIFT" },
+                            if aligned { theme::OK } else { theme::DANGER_TEXT },
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "wall {} · ratio {}",
+                                s.wall.map(crate::fmt_tokens).unwrap_or_default(),
+                                s.ratio_patch.map(|r| r.to_string()).unwrap_or_default(),
+                            ))
+                            .size(theme::META)
+                            .color(theme::MUTED),
+                        );
+                        ui.label(
+                            egui::RichText::new(format!("checked {}", crate::ago(self.last_refresh)))
+                                .size(theme::META)
+                                .color(theme::FAINT),
+                        );
+                    }
+                    None => {
+                        ui.label(
+                            egui::RichText::new("no data yet").size(theme::META).color(theme::FAINT),
+                        );
+                    }
+                }
+            });
+        });
         ui.add_space(10.0);
         widgets::rule(ui);
         ui.add_space(8.0);

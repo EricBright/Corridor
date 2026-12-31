@@ -83,7 +83,9 @@ impl crate::CorridorApp {
             .fill(theme::SURFACE)
             .stroke(egui::Stroke::new(if selected { 1.5 } else { 1.0 }, stroke))
             .corner_radius(10.0)
-            .inner_margin(egui::Margin::same(12))
+            // Same inner margin as the detail pane and every other card, so
+            // the two Corridors columns keep one text column, not two.
+            .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {

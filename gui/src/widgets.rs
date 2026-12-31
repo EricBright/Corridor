@@ -41,6 +41,13 @@ pub fn card(ui: &mut egui::Ui, heading: &str, add: impl FnOnce(&mut egui::Ui)) {
         .corner_radius(10.0)
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
+            // Pin the card to the page's full width. egui sizes a Frame to
+            // its content's desired width, so a card whose content is one
+            // short label — the Watch page's empty state, a lone capture row
+            // — would otherwise shrink to a mid-page island. A zero-height
+            // row spanning the available width makes the desired width the
+            // page width, and every card then shares the page's edges.
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 0.0), egui::Sense::hover());
             ui.label(
                 egui::RichText::new(heading.to_uppercase())
                     .size(theme::CARD_HEADING)
@@ -200,7 +207,10 @@ pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 6.0, tint);
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new(text).size(theme::BODY).color(tint).strong());
+                // Wraps: at narrow window widths the banner's sentence is
+                // longer than the card, and a non-wrapping label clipped it
+                // mid-word (measured at 1146 px, 2026-12-31).
+                ui.add(egui::Label::new(egui::RichText::new(text).size(theme::BODY).color(tint).strong()).wrap());
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
                 ui.painter().text(
                     egui::pos2(rect.right() - 4.0, rect.center().y),
