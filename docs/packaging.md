@@ -75,9 +75,16 @@ X-AppImage-Version=$VERSION
 X-AppImage-Arch=x86_64
 EOF
 
-# 6. Package, then the two side files, from inside dist/.
+# 6. Package with the update information embedded, then the two side files
+#    from inside dist/. appimagetool -u also drops its own generated .zsync
+#    into the current directory, so the packaging runs from the staging dir
+#    and that stray lands in the scratch; the shipped .zsync is the one our
+#    own zsyncmake emits, whose block size the regeneration check verifies.
 mkdir -p dist
-ARCH=x86_64 appimagetool "$APPDIR" "dist/Corridor-x86_64.AppImage"
+UPDINFO="zsync|https://github.com/EricBright/Corridor/releases/download/v${VERSION}/Corridor-x86_64.AppImage.zsync"
+OUT="$PWD/dist/Corridor-x86_64.AppImage"
+STAGE="$(dirname "$APPDIR")"
+(cd "$STAGE" && ARCH=x86_64 appimagetool -u "$UPDINFO" "$APPDIR" "$OUT")
 (cd dist && sha256sum Corridor-x86_64.AppImage > Corridor-x86_64.AppImage.sha256)
 (cd dist && zsyncmake Corridor-x86_64.AppImage)
 ```
@@ -111,6 +118,12 @@ The desktop entry passes `desktop-file-validate`, freedesktop's own conformance 
 The first is the key managers read for the version. Gear Lever and its peers do not guess: they read `X-AppImage-Version` from the embedded desktop entry, and an entry without the key shows up in the manager with no version at all. The AppImage project defines that key and its siblings (`X-AppImage-Name`, `X-AppImage-Arch`) in its desktop-integration reference; the recipe derives `X-AppImage-Version` from `gui/Cargo.toml`, so the bundle's version cannot drift from the manifest that names it.
 
 The second is the key that is not there. The package should point back to its repository, and the first draft of this recipe answered with the desktop entry's `URL=` key. The validator rejects that: `URL` is defined only for `Type=Link`, and a conformant `Type=Application` entry has no homepage field at all. Conformance won, and the home link lives where strangers actually look: the README, the release notes, and the repository's About section. Should a manager-side homepage ever become worth carrying, the spec-legal carrier is a private `X-` key; no consumer reads one today, so none is carried.
+
+## The update pointer
+
+Gear Lever's default update source does not scan directories or guess repositories: it reads the `.upd_info` ELF section embedded in the AppImage, which the AppImage spec defines and `appimagetool -u` writes. A report against Gear Lever shows the check verbatim, a `readelf --string-dump=.upd_info` returning a `zsync|<url>` string, and a companion report ties a manager's missing default source to an image without the section. The recipe now embeds `zsync|` pointing at the `.zsync` hosted beside the release whose version the manifest names, derived exactly as `X-AppImage-Version` is.
+
+Two limits are stated rather than discovered. The pointer names one release: a build embeds the URL of the release it ships in, so an installed copy never learns about a later release through the embedded path, because GitHub release assets are immutable per tag and the pointer is not a moving target. Managers that map a GitHub repository can still offer updates for repos they know; this repository is new enough that mapping is not guaranteed. And the pointer is a plain unsigned URL: the image is unsigned, as the release notes say, and the `.zsync` block hashes are the integrity story.
 
 ## Verify
 
@@ -155,6 +168,14 @@ T=$(mktemp -d) && cp -p dist/Corridor-x86_64.AppImage "$T"/ && cd "$T" \
 ```
 
 The validator must stay silent and the `grep` must show `X-AppImage-Version` with the manifest's value.
+
+The update information travels inside the image, so read it back the way a manager does:
+
+```bash
+readelf --string-dump=.upd_info --wide dist/Corridor-x86_64.AppImage | grep -o 'zsync|.*'
+```
+
+The string must name the hosted `.zsync` of the release the manifest version names.
 
 Why not run the `zsync` client as the check? Because it is a downloader, not
 an offline verifier. Its block hashes are validated against bytes it fetches,
