@@ -157,6 +157,16 @@ fn apply_styles(style: &mut Style) {
     ]
     .into();
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+    // The spinners' digits render in Fira Code: the owner's suggestion,
+    // 2026-12-31, and the app's language for every other value. The style
+    // feeds both sides of a click — the button-mode value atom and the
+    // edit-mode text field read it — so the number is the same font before
+    // and after the click, and every digit occupies the same cell. The
+    // watch field's width floor is what keeps the row from jumping; this is
+    // the consistency layer on top of it. VALUE and BUTTON are both 14, so
+    // nothing changes size, and the widest content ("watch for 600
+    // seconds" with monospace digits) still fits under that floor.
+    style.drag_value_text_style = egui::TextStyle::Monospace;
     style.spacing.window_margin = egui::Margin { left: 14, right: 14, top: 10, bottom: 10 };
     style.spacing.button_padding = egui::vec2(14.0, 7.0);
     style.spacing.icon_spacing = 6.0;

@@ -30,16 +30,26 @@ impl crate::CorridorApp {
                         .speed(5.0)
                         .prefix("watch for ")
                         .suffix(" seconds")
-                        // A floor for both modes. In edit mode the field is a
-                        // TextEdit with desired_width(0.0) — "as small as
-                        // possible, like the button" — floored at the style's
-                        // interact_size (40x20), so clicking the wide
-                        // "watch for 60 seconds" button collapsed it to a
-                        // tiny box (the owner's mark, 2026-12-31). The button
-                        // mode's content already exceeds this floor, so the
-                        // at-rest look is unchanged; the edit field is now a
-                        // stable 120x30.
-                        .min_size(egui::vec2(120.0, 30.0)),
+                        // A fixed size for both modes, so the row never
+                        // jumps. In edit mode the field is a TextEdit with
+                        // desired_width(0.0) — "as small as possible, like
+                        // the button" — so its width is exactly this floor
+                        // (egui 0.37, text_edit builder); in button mode the
+                        // width is the content floored by the same value.
+                        // The widest content in range, "watch for 600
+                        // seconds", measures about 177 px against the
+                        // owner's screenshots (the 248 px sidebar is the
+                        // scale reference), so a 190 px floor covers every
+                        // value from 5 to 600: the at-rest button and the
+                        // edit field then render at the same 190x36 for any
+                        // number, and the row beside the field — which used
+                        // to shift left and back on every click (the
+                        // owner's mark, round 7) — stays put. The height
+                        // floor covers both modes' natural heights, so the
+                        // click is vertically stable too. The price is an
+                        // at-rest button about twenty pixels wider than its
+                        // text, which reads as a proper input field.
+                        .min_size(egui::vec2(190.0, 36.0)),
                 );
                 ui.add_space(10.0);
                 if widgets::button(ui, "Start watching", widgets::Btn::Secondary, !self.busy()).clicked() {
