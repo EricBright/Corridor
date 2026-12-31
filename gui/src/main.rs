@@ -35,75 +35,36 @@ pub(crate) struct ProfileInfo {
     pub(crate) cap: Option<u64>,
     #[serde(default)]
     pub(crate) margin_left: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    pub(crate) room: Option<u64>,
-    #[serde(default)]
     pub(crate) risk: String,
     #[serde(default)]
     pub(crate) quality: String,
     #[serde(default)]
     pub(crate) cadence: String,
-    #[serde(default)]
-    pub(crate) kv_quality: String,
-    #[serde(default)]
     pub(crate) gate_ok: bool,
 }
 
 #[derive(Deserialize, Clone, Default)]
 pub(crate) struct ListJson {
-    #[serde(default)]
-    #[allow(dead_code)]
-    schema: String,
     pub(crate) profiles: Vec<ProfileInfo>,
 }
 
+/// The active profile block inside `status --json`. Only the margin the CLI
+/// computed is rendered (the "no warnings — with N tokens of margin" line);
+/// the rest of the profile block is the CLI's to interpret, and the GUI does
+/// not re-implement any of it (decision D1). serde ignores keys a struct
+/// omits, so the contract stays intact in the CLI, which owns it.
 #[derive(Deserialize, Clone, Default)]
-#[allow(dead_code)]
 struct StatusProfile {
     #[serde(default)]
-    #[allow(dead_code)]
-    name: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    window: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    trigger: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    cap: Option<u64>,
-    #[serde(default)]
     pub(crate) margin_left: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    room: Option<u64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    risk: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    quality: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    cadence: String,
-    #[serde(default)]
-    #[allow(dead_code)]
-    gate_ok: bool,
 }
 
 #[derive(Deserialize, Clone, Default)]
 pub(crate) struct StatusJson {
-    #[serde(default)]
-    #[allow(dead_code)]
-    schema: String,
     pub(crate) wall: Option<u64>,
     pub(crate) believed: Option<u64>,
     pub(crate) max_tokens: Option<u64>,
     pub(crate) ratio_patch: Option<f64>,
-    #[serde(default)]
-    #[allow(dead_code)]
-    instance: String,
     pub(crate) kv: String,
     pub(crate) kv_quality: String,
     pub(crate) profile: Option<Box<StatusProfile>>,
