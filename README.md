@@ -1,16 +1,14 @@
-# strata-dsh-corridor
+# Corridor
 
-Switch the Strata ↔ DeepSeek Harness context-window corridor without hunting fragmented settings across two apps — and refuse to enter a corridor that can choke the engine.
+The context-window agreement between a local model server and an agent runtime — read from the live system, checked arithmetically, and written into agreement or refused.
 
-Run from a **normal terminal** (not inside a DSH session), so it may write to `~/.dsh` and `~/.strata`; the commands below assume the repo root:
+## What this is
 
-```bash
-bash strata-dsh-corridor.sh status 256k-corridor
-```
+Three pieces of software sit between a person and a local language model, and each holds a piece of the same number: **Strata** serves the model and knows its true context window; **DeepSeek Harness** (DSH) is the agent runtime whose compaction policy decides when a long conversation gets summarized; **Cherry Studio** launches the runtime and injects the window and output-cap figures. The "corridor" is the agreement between them: a window wide enough to be useful, with the compaction trigger set so the engine never meets a prompt it cannot serve. This repository is a small toolkit that reads all three, checks their arithmetic against the engine's live value, and writes them into agreement — or refuses — without hunting fragmented settings across two apps.
 
 ## Why this exists
 
-On 2026-12-29/30 sessions kept dying at a "context window wall": DSH believed the window was 262144 while Strata's engine served 131072, so DSH's compaction trigger (~210K) could never fire before the engine choked on an oversized prefill (`#2090 no chunk of this request fits the slots that can be lent`), retries piled up, Strata's supervisor locked the engine out for 10 minutes, and even `/compact` failed because summaries route to the same dead engine. The full story and the arithmetic live in [docs/INVARIANT.md](docs/INVARIANT.md).
+The founding incident is told in full in [docs/INVARIANT.md](docs/INVARIANT.md): over two days in late December 2026, agent conversations kept dying at a "context window wall" — the runtime believed the window was 262,144 tokens while the engine actually served 131,072, so its compaction trigger could never fire before the engine choked on an oversized prompt, retries piled up, the engine's supervisor locked the model out, and even a manual `/compact` failed because summaries route to the same dead engine. The toolkit is the answer to that failure, and the invariant below is its shape.
 
 The corridor invariant this tool enforces:
 
@@ -22,6 +20,16 @@ W − trigger ≥ minSummaryTokens
 ```
 
 A profile that fails the gate is **refused, not written**. Relative quality of each option (compaction churn, attention dilution, KV precision) is in [docs/QUALITY.md](docs/QUALITY.md) and printed by `list`.
+
+## What you need to run this
+
+This is not a general-purpose utility: it reads and writes the configuration files of one specific stack — Strata serving a GGUF model, DeepSeek Harness as the agent runtime, Cherry Studio launching it — on the machine where that stack lives. If you do not have the stack, the documentation still stands on its own as a case study in context-window arithmetic ([INVARIANT.md](docs/INVARIANT.md) for the failure, [QUALITY.md](docs/QUALITY.md) for the trade-offs); the commands below assume you do.
+
+Run from a **normal terminal** (not inside a DSH session), so it may write to `~/.dsh` and `~/.strata`; the commands below assume the repo root:
+
+```bash
+bash strata-dsh-corridor.sh status 256k-corridor
+```
 
 ## Commands
 
@@ -87,7 +95,7 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | README.md | Operator | always | starting any session | usage, commands, this index |
 | PROGRESS.md | Maintainer | always | starting any session | current state, open decisions, exact resume procedure |
 | docs/ARCHITECTURE.md | Domain expert | on-demand | changing the design or adding a layer | layer model, three truths, seam rules, skin decision, quality gates |
-| docs/INVARIANT.md | Domain expert | on-demand | asking why the gate exists | the 2026-12-29/30 failure + invariant arithmetic |
+| docs/INVARIANT.md | Domain expert | on-demand | asking why the gate exists | the founding failure + invariant arithmetic |
 | docs/RUNBOOK.md | Operator | on-demand | status says DRIFT, or the engine choked | recovery playbook |
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
 | docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D9 + dead ends |
