@@ -47,6 +47,8 @@
 
 15. README clarity pass (2026-12-31): the public README gained a plain-language cover — a "What this is" section naming the three apps and defining the corridor as the agreement between them, the founding incident compressed to two sentences with the full story in docs/INVARIANT.md, and a "What you need to run this" section stating the stack prerequisite honestly — so a stranger landing on the repository meets the tool before the insider shorthand. No operational content moved out of the README; the depth was already in the docs it points to.
 
+16. Em-dash rule (2026-12-31): the owner flagged em dashes as an irritant strangers pattern-match to machine-written prose, warranted or not. The README now carries none: fifteen occurrences across ten lines were rewritten with colons, parentheses, and sentence splits. Both the rule and the wrapping convention now live in docs/STYLE.md, registered in the README index, because the owner judged that a stranger does not care how the docs are wrapped and the README's Writing style section moved out whole. The deeper docs keep their em dashes where one carries structural weight; the rule governs new writing, and the README stays dash-free by construction.
+
 ## Decided — GUI route: Path A, egui/eframe in Rust (2026-12-30 daytime)
 
 **Decision:** egui/eframe in Rust, themed to feel Plasma-like. Kirigami/Qt set aside (no pure-Rust path; user confirmed "native-looking is enough"). yad is the zero-dependency fallback; CLI-only a valid endpoint. The vetting protocol (fetch → audit → user review → vendor → build) still gates any compile.

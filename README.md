@@ -1,14 +1,14 @@
 # Corridor
 
-The context-window agreement between a local model server and an agent runtime — read from the live system, checked arithmetically, and written into agreement or refused.
+The context-window agreement between a local model server and an agent runtime: read from the live system, checked arithmetically, and written into agreement or refused.
 
 ## What this is
 
-Three pieces of software sit between a person and a local language model, and each holds a piece of the same number: **Strata** serves the model and knows its true context window; **DeepSeek Harness** (DSH) is the agent runtime whose compaction policy decides when a long conversation gets summarized; **Cherry Studio** launches the runtime and injects the window and output-cap figures. The "corridor" is the agreement between them: a window wide enough to be useful, with the compaction trigger set so the engine never meets a prompt it cannot serve. This repository is a small toolkit that reads all three, checks their arithmetic against the engine's live value, and writes them into agreement — or refuses — without hunting fragmented settings across two apps.
+Three pieces of software sit between a person and a local language model, and each holds a piece of the same number: **Strata** serves the model and knows its true context window; **DeepSeek Harness** (DSH) is the agent runtime whose compaction policy decides when a long conversation gets summarized; **Cherry Studio** launches the runtime and injects the window and output-cap figures. The "corridor" is the agreement between them: a window wide enough to be useful, with the compaction trigger set so the engine never meets a prompt it cannot serve. This repository is a small toolkit that reads all three, checks their arithmetic against the engine's live value, and writes them into agreement, or refuses, without hunting fragmented settings across two apps.
 
 ## Why this exists
 
-The founding incident is told in full in [docs/INVARIANT.md](docs/INVARIANT.md): over two days in late December 2026, agent conversations kept dying at a "context window wall" — the runtime believed the window was 262,144 tokens while the engine actually served 131,072, so its compaction trigger could never fire before the engine choked on an oversized prompt, retries piled up, the engine's supervisor locked the model out, and even a manual `/compact` failed because summaries route to the same dead engine. The toolkit is the answer to that failure, and the invariant below is its shape.
+The founding incident is told in full in [docs/INVARIANT.md](docs/INVARIANT.md): over two days in late December 2026, agent conversations kept dying at a "context window wall". The runtime believed the window was 262,144 tokens while the engine actually served 131,072, so its compaction trigger could never fire before the engine choked on an oversized prompt, retries piled up, the engine's supervisor locked the model out, and even a manual `/compact` failed because summaries route to the same dead engine. The toolkit is the answer to that failure, and the invariant below is its shape.
 
 The corridor invariant this tool enforces:
 
@@ -23,7 +23,7 @@ A profile that fails the gate is **refused, not written**. Relative quality of e
 
 ## What you need to run this
 
-This is not a general-purpose utility: it reads and writes the configuration files of one specific stack — Strata serving a GGUF model, DeepSeek Harness as the agent runtime, Cherry Studio launching it — on the machine where that stack lives. If you do not have the stack, the documentation still stands on its own as a case study in context-window arithmetic ([INVARIANT.md](docs/INVARIANT.md) for the failure, [QUALITY.md](docs/QUALITY.md) for the trade-offs); the commands below assume you do.
+This is not a general-purpose utility: it reads and writes the configuration files of one specific stack (Strata serving a GGUF model, DeepSeek Harness as the agent runtime, Cherry Studio launching it) on the machine where that stack lives. If you do not have the stack, the documentation still stands on its own as a case study in context-window arithmetic ([INVARIANT.md](docs/INVARIANT.md) for the failure, [QUALITY.md](docs/QUALITY.md) for the trade-offs); the commands below assume you do.
 
 Run from a **normal terminal** (not inside a DSH session), so it may write to `~/.dsh` and `~/.strata`; the commands below assume the repo root:
 
@@ -72,21 +72,17 @@ Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
 
 ## Baselines and revert
 
-- `snapshot [tag]` copies the current patch + all instance JSONs into `baseline/<tag>/` and tries to commit + git-tag them. Since the publication scrub `baseline/` is gitignored — the Strata instance captures carry the gateway `api_key` and absolute personal paths (DECISIONS D8) — so the git step takes its existing warning path and the captures live on disk only, which is exactly where `revert` reads them from.
+- `snapshot [tag]` copies the current patch + all instance JSONs into `baseline/<tag>/` and tries to commit + git-tag them. Since the publication scrub `baseline/` is gitignored (the Strata instance captures carry the gateway `api_key` and absolute personal paths, DECISIONS D8), so the git step takes its existing warning path and the captures live on disk only, which is exactly where `revert` reads them from.
 - First `apply` auto-captures `pristine`.
 - `revert` restores `pristine` if captured, else the **shipped** known-good values (`shipped/known-good.env` + `shipped/compaction-block.yml`, verified healthy 2026-12-30). Instance files come back from the baseline when one exists; the Strata reload click applies either way.
 
 ## Tests
 
-`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, the config-layer chain (facts → user overrides → env precedence, missing facts refuse, dropdown values come from facts), the `#2090` fatal-vs-informational classification, and the `--json` schemas + contract key-set assertions (106 assertions, 2026-12-30). The suite passed a falsifiability audit (Phase B.0): 19 mutants injected, 11 under-guarded properties found, all killed by the strengthenings — see [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
+`bash test-corridor.sh` runs the whole CLI against a fake tree (no real `~/.dsh`, `~/.strata`, or repo `baseline/` touched) and asserts: dry-run writes nothing, idempotent managed block, `--verify-only` leaves Strata alone, instance edits, KV token rules, drift/aligned verdicts, revert, experimental and gate refusals, snapshot, watch, the config-layer chain (facts → user overrides → env precedence, missing facts refuse, dropdown values come from facts), the `#2090` fatal-vs-informational classification, and the `--json` schemas + contract key-set assertions (106 assertions, 2026-12-30). The suite passed a falsifiability audit (Phase B.0): 19 mutants injected, 11 under-guarded properties found, all killed by the strengthenings; see [docs/FALSIFIABILITY.md](docs/FALSIFIABILITY.md).
 
 ## Safety
 
 Backups of every touched file land in `logs/backups/<timestamp>/` (gitignored). `set -uo pipefail`; refusals happen before any write; `--dry-run` prints the exact planned diff.
-
-## Writing style
-
-Prose in this repo — Markdown paragraphs, code comments, and commit-message bodies — is written as flowing text: one paragraph per line, with no forced 80-column wrapping. Hard wrapping is a typewriter-era habit that hurts reading in an editor and produces noisy diffs. Structural line breaks are kept where they carry meaning: Markdown tables, list items, headings, fenced code blocks, and the blank line between a commit subject and its body. Existing git commit history is left exactly as it is; this convention governs new commits and new edits, never the rewriting of published history.
 
 ## Documentation index
 
@@ -101,12 +97,13 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D9 + dead ends |
 | docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
 | docs/packaging.md | Operator | on-demand | shipping a build to a real desktop | AppImage recipe: AppDir layout, `appimagetool`, the `dist/` triple (AppImage + `.sha256` + `.zsync`), verification |
-| gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI — eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |
+| docs/STYLE.md | Maintainer | on-demand | writing or rewrapping prose in this repo | the prose conventions: flowing text, no hard wrapping, em dashes sparingly and never in the README |
+| gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI: eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |
 
 ## Authorship
 
-Corridor is an AI-assisted project, and the assistance was entirely local: every line of code, documentation, gate configuration, and packaging recipe here was produced offline on the owner's machine by a local language model — Qwen4 35B A3B at GSQ-RCO Q4_K_S quantization, spelled `qwen4-35b-a3b-gsq-rco-q4_k_s` the way the facts layer records it — driving the DeepSeek Harness agent loop, with no cloud inference at any point in the project's life. The only network use the project ever made was the deliberately vetted dependency fetch recorded in [docs/DECISIONS.md](docs/DECISIONS.md) (D2). Eric Bright set the requirements, marked every visual defect with screenshots across eight rounds, reviewed each change before it landed, and tested each build on his real desktop; the decisions are his, and so is every pushback in the progress log. The model did the typing; the ownership is human.
+Corridor is an AI-assisted project, and the assistance was entirely local: every line of code, documentation, gate configuration, and packaging recipe here was produced offline on the owner's machine by a local language model (Qwen4 35B A3B at GSQ-RCO Q4_K_S quantization, spelled `qwen4-35b-a3b-gsq-rco-q4_k_s` the way the facts layer records it) driving the DeepSeek Harness agent loop, with no cloud inference at any point in the project's life. The only network use the project ever made was the deliberately vetted dependency fetch recorded in [docs/DECISIONS.md](docs/DECISIONS.md) (D2). Eric Bright set the requirements, marked every visual defect with screenshots across eight rounds, reviewed each change before it landed, and tested each build on his real desktop; the decisions are his, and so is every pushback in the progress log. The model did the typing; the ownership is human.
 
 ## License and reporting
 
-Corridor is distributed under the GNU Affero General Public License v3.0 — the license GitHub offered when the repository was created, adopted as-is on 2026-12-31; the full text is in [LICENSE](LICENSE). Bugs, questions, and feature ideas: [open an issue](https://github.com/EricBright/Corridor/issues).
+Corridor is distributed under the GNU Affero General Public License v3.0: the license GitHub offered when the repository was created, adopted as-is on 2026-12-31; the full text is in [LICENSE](LICENSE). Bugs, questions, and feature ideas: [open an issue](https://github.com/EricBright/Corridor/issues).
