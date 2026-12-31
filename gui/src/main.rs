@@ -5,8 +5,15 @@
 // (b) parses their --json output, and (c) renders it in plain language.
 // Nothing here re-implements the gate arithmetic; the numbers shown come
 // verbatim from `list --json` / `status --json`.
+//
+// Structure: this file owns the app state, the CLI plumbing and the window
+// shell (sidebar rail, status bar, page routing). Pages live in `pages/`,
+// shared atoms in `widgets.rs`, colour and type in `theme.rs`. The mockups
+// the layout follows live in corridor-gui-mockups/ at the repo root.
 
+mod pages;
 mod theme;
+mod widgets;
 
 use eframe::egui;
 use serde::Deserialize;
@@ -18,90 +25,92 @@ use std::time::{Duration, Instant};
 // ---------------------------------------------------------------- CLI JSON
 
 #[derive(Deserialize, Clone, Default)]
-struct ProfileInfo {
-    name: String,
+pub(crate) struct ProfileInfo {
+    pub(crate) name: String,
     #[serde(default)]
-    window: Option<u64>,
+    pub(crate) window: Option<u64>,
     #[serde(default)]
-    trigger: Option<u64>,
+    pub(crate) trigger: Option<u64>,
     #[serde(default)]
-    cap: Option<u64>,
+    pub(crate) cap: Option<u64>,
     #[serde(default)]
-    margin_left: Option<u64>,
+    pub(crate) margin_left: Option<u64>,
     #[serde(default)]
-    room: Option<u64>,
+    #[allow(dead_code)]
+    pub(crate) room: Option<u64>,
     #[serde(default)]
-    risk: String,
+    pub(crate) risk: String,
     #[serde(default)]
-    quality: String,
+    pub(crate) quality: String,
     #[serde(default)]
-    cadence: String,
+    pub(crate) cadence: String,
     #[serde(default)]
-    kv_quality: String,
+    pub(crate) kv_quality: String,
     #[serde(default)]
-    gate_ok: bool,
+    pub(crate) gate_ok: bool,
 }
 
 #[derive(Deserialize, Clone, Default)]
-struct ListJson {
+pub(crate) struct ListJson {
     #[serde(default)]
+    #[allow(dead_code)]
     schema: String,
-    #[serde(default)]
-    profiles: Vec<ProfileInfo>,
+    pub(crate) profiles: Vec<ProfileInfo>,
 }
 
 #[derive(Deserialize, Clone, Default)]
+#[allow(dead_code)]
 struct StatusProfile {
     #[serde(default)]
+    #[allow(dead_code)]
     name: String,
     #[serde(default)]
+    #[allow(dead_code)]
     window: Option<u64>,
     #[serde(default)]
+    #[allow(dead_code)]
     trigger: Option<u64>,
     #[serde(default)]
+    #[allow(dead_code)]
     cap: Option<u64>,
     #[serde(default)]
-    margin_left: Option<u64>,
+    pub(crate) margin_left: Option<u64>,
     #[serde(default)]
+    #[allow(dead_code)]
     room: Option<u64>,
     #[serde(default)]
+    #[allow(dead_code)]
     risk: String,
     #[serde(default)]
+    #[allow(dead_code)]
     quality: String,
     #[serde(default)]
+    #[allow(dead_code)]
     cadence: String,
     #[serde(default)]
+    #[allow(dead_code)]
     gate_ok: bool,
 }
 
 #[derive(Deserialize, Clone, Default)]
-struct StatusJson {
+pub(crate) struct StatusJson {
     #[serde(default)]
+    #[allow(dead_code)]
     schema: String,
+    pub(crate) wall: Option<u64>,
+    pub(crate) believed: Option<u64>,
+    pub(crate) max_tokens: Option<u64>,
+    pub(crate) ratio_patch: Option<f64>,
     #[serde(default)]
-    wall: Option<u64>,
-    #[serde(default)]
-    believed: Option<u64>,
-    #[serde(default)]
-    max_tokens: Option<u64>,
-    #[serde(default)]
-    ratio_patch: Option<f64>,
-    #[serde(default)]
+    #[allow(dead_code)]
     instance: String,
-    #[serde(default)]
-    kv: String,
-    #[serde(default)]
-    kv_quality: String,
-    #[serde(default)]
-    profile: Option<Box<StatusProfile>>,
-    #[serde(default)]
-    verdict: String,
-    #[serde(default)]
-    drift_reasons: Vec<String>,
-    #[serde(default)]
-    warnings: Vec<String>,
-    #[serde(default)]
-    engine_warnings: Vec<String>,
+    pub(crate) kv: String,
+    pub(crate) kv_quality: String,
+    pub(crate) profile: Option<Box<StatusProfile>>,
+    pub(crate) verdict: String,
+    pub(crate) drift_reasons: Vec<String>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) engine_warnings: Vec<String>,
 }
 
 // ---------------------------------------------------------------- CLI plumbing
@@ -111,6 +120,27 @@ struct CmdOut {
     code: i32,
     stdout: String,
     stderr: String,
+}
+
+/// One entry of the recent-commands ledger: what ran, when, and whether it
+/// exited zero. The ledger is the compact half of the old raw-output panel.
+pub(crate) struct Recent {
+    pub(crate) cmd: String,
+    pub(crate) at: Instant,
+    pub(crate) ok: bool,
+}
+
+/// "3 s ago" / "4 m ago" — dep-free, and more useful than a wall clock for
+/// "how stale is this view".
+pub(crate) fn ago(at: Instant) -> String {
+    let s = at.elapsed().as_secs();
+    if s < 60 {
+        format!("{s} s ago")
+    } else if s < 3600 {
+        format!("{} m ago", s / 60)
+    } else {
+        format!("{} h ago", s / 3600)
+    }
 }
 
 /// Locate the corridor CLI: $CORRIDOR_CLI first, then walk up from the
@@ -153,7 +183,7 @@ fn baseline_dir(cli: &str) -> std::path::PathBuf {
 
 // ---------------------------------------------------------------- formatting
 
-fn fmt_tokens(n: u64) -> String {
+pub(crate) fn fmt_tokens(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().rev().enumerate() {
@@ -165,15 +195,15 @@ fn fmt_tokens(n: u64) -> String {
     out
 }
 
-fn fmt_window(n: u64) -> String {
+pub(crate) fn fmt_window(n: u64) -> String {
     let k = n / 1024;
     format!("{} ({:?}K)", fmt_tokens(n), k)
 }
 
 /// Plain-language fix hints for the drift reasons the CLI reports.
-fn drift_fix_hint(reason: &str) -> &'static str {
+pub(crate) fn drift_fix_hint(reason: &str) -> &'static str {
     if reason.contains("patch ratio") {
-        "The compaction policy on the DSH side disagrees. Press “Apply” in the Apply tab — the policy hot-reloads, no restart needed."
+        "The compaction policy on the DSH side disagrees. Press “Apply” on the Corridors page — the policy hot-reloads, no restart needed."
     } else if reason.contains("DSH believes") || reason.contains("engine wall") {
         "The two sides disagree about the window. Set the same number on both sides (Strata dropdown + Cherry Studio provider contextWindow), then Unload → Load in Strata."
     } else if reason.contains("gate") {
@@ -186,44 +216,50 @@ fn drift_fix_hint(reason: &str) -> &'static str {
 // ---------------------------------------------------------------- app state
 
 #[derive(PartialEq, Clone, Copy)]
-enum Tab {
+pub(crate) enum Page {
     Status,
-    Apply,
+    Corridors,
     Baselines,
     Watch,
+    Settings,
 }
 
-struct CorridorApp {
-    cli: Option<String>,
+pub(crate) struct CorridorApp {
+    pub(crate) cli: Option<String>,
     tx: Sender<(String, CmdOut)>,
     rx: Receiver<(String, CmdOut)>,
     inflight: usize,
-    busy_label: String,
+    pub(crate) busy_label: String,
 
-    status: Option<StatusJson>,
-    status_err: String,
-    list: ListJson,
+    pub(crate) status: Option<StatusJson>,
+    pub(crate) status_err: String,
+    pub(crate) list: ListJson,
 
-    tab: Tab,
-    selected_profile: Option<String>,
-    know_risks: bool,
-    dry_run_out: String,
-    last_apply_out: String,
+    pub(crate) page: Page,
+    pub(crate) selected_profile: Option<String>,
+    pub(crate) know_risks: bool,
+    pub(crate) dry_run_out: String,
+    pub(crate) last_apply_out: String,
 
-    snap_tag: String,
-    revert_target: String,
-    confirm_revert: bool,
-    baseline_tags: Vec<String>,
+    pub(crate) snap_tag: String,
+    pub(crate) revert_target: String,
+    pub(crate) confirm_revert: bool,
+    pub(crate) baseline_tags: Vec<String>,
 
-    watch_secs: u32,
-    watch_out: String,
+    pub(crate) watch_secs: u32,
+    pub(crate) watch_out: String,
 
-    auto_refresh: bool,
-    last_refresh: Instant,
+    pub(crate) auto_refresh: bool,
+    pub(crate) last_refresh: Instant,
+    pub(crate) refresh_secs: u32,
+    pub(crate) raw_auto: bool,
+    pub(crate) cli_override: String,
 
-    last_label: String,
-    last_output: String,
-    show_details: bool,
+    pub(crate) last_label: String,
+    pub(crate) last_output: String,
+    pub(crate) recent: Vec<Recent>,
+    pub(crate) last_action: String,
+    pub(crate) raw_open: bool,
 }
 
 impl CorridorApp {
@@ -240,7 +276,7 @@ impl CorridorApp {
             status: None,
             status_err: String::new(),
             list: ListJson::default(),
-            tab: Tab::Status,
+            page: Page::Status,
             selected_profile: Some("256k-corridor".to_string()),
             know_risks: false,
             dry_run_out: String::new(),
@@ -253,9 +289,14 @@ impl CorridorApp {
             watch_out: String::new(),
             auto_refresh: true,
             last_refresh: Instant::now(),
+            refresh_secs: 5,
+            raw_auto: false,
+            cli_override: String::new(),
             last_label: String::new(),
             last_output: String::new(),
-            show_details: false,
+            recent: Vec::new(),
+            last_action: String::new(),
+            raw_open: false,
         }
     }
 
@@ -284,13 +325,23 @@ impl CorridorApp {
         tags
     }
 
-    fn busy(&self) -> bool {
+    pub(crate) fn busy(&self) -> bool {
         self.inflight > 0
     }
 
+    /// The CLI path in force: a settings-page override when it points at a
+    /// real file, otherwise auto-detection.
+    fn effective_cli(&self) -> Option<String> {
+        let o = self.cli_override.trim();
+        if !o.is_empty() && std::path::Path::new(o).is_file() {
+            return Some(o.to_string());
+        }
+        self.cli.clone()
+    }
+
     fn run_cli(&mut self, label: &str, args: Vec<String>) {
-        let Some(cli) = self.cli.clone() else {
-            self.status_err = "Corridor CLI not found. Set CORRIDOR_CLI to strata-dsh-corridor.sh.".to_string();
+        let Some(cli) = self.effective_cli() else {
+            self.status_err = "Corridor CLI not found. Set CORRIDOR_CLI or a path in Settings.".to_string();
             return;
         };
         let tx = self.tx.clone();
@@ -331,12 +382,27 @@ impl CorridorApp {
         while let Ok((label, out)) = self.rx.try_recv() {
             self.inflight = self.inflight.saturating_sub(1);
             self.last_label = label.clone();
-            let mut text = format!("$ strata-dsh-corridor {}\n\n{}", args_of(&label), out.stdout);
+            let cmd = args_of(&label);
+            let mut text = format!("$ strata-dsh-corridor {}\n\n{}", cmd, out.stdout);
             if !out.stderr.trim().is_empty() {
                 text.push_str(&format!("\n-- stderr --\n{}", out.stderr));
             }
             text.push_str(&format!("\n[exit code {}]", out.code));
             self.last_output = text;
+
+            // The ledger and the status bar's one-line summary: every command
+            // leaves a trace somewhere the user can see.
+            let ok = out.code == 0;
+            self.last_action = if ok {
+                format!("{cmd} · ok")
+            } else {
+                format!("{cmd} · failed (exit {})", out.code)
+            };
+            self.recent.insert(0, Recent { cmd, at: Instant::now(), ok });
+            self.recent.truncate(8);
+            if self.raw_auto {
+                self.raw_open = true;
+            }
 
             match label.as_str() {
                 "status" => {
@@ -357,7 +423,6 @@ impl CorridorApp {
                 },
                 _ if label.starts_with("dry-run") => {
                     self.dry_run_out = out.stdout;
-                    self.show_details = true;
                 }
                 _ if label.starts_with("apply") || label.starts_with("revert") || label.starts_with("snapshot") => {
                     self.last_apply_out = out.stdout.clone();
@@ -380,21 +445,24 @@ impl CorridorApp {
 }
 
 fn args_of(label: &str) -> String {
-    // Reconstruct a readable command line for the details pane.
+    // Reconstruct a readable command line for the ledger and the drawer.
     match label.split_once(' ') {
         Some((cmd, rest)) => format!("{cmd} {rest} --json"),
         None => label.to_string(),
     }
 }
 
-// ---------------------------------------------------------------- UI
+// ---------------------------------------------------------------- window shell
 
 impl eframe::App for CorridorApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_results();
 
-        // Auto-refresh every 5 s while idle.
-        if self.auto_refresh && !self.busy() && self.last_refresh.elapsed() > Duration::from_secs(5) {
+        // Auto-refresh on the configured interval while idle.
+        if self.auto_refresh
+            && !self.busy()
+            && self.last_refresh.elapsed() > Duration::from_secs(self.refresh_secs as u64)
+        {
             self.refresh_status();
         }
         if self.busy() {
@@ -403,583 +471,166 @@ impl eframe::App for CorridorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // ---- top bar
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(egui::RichText::new("Corridor").size(18.0));
-                ui.label(
-                    egui::RichText::new("Strata ↔ DSH context corridor")
-                        .weak()
-                        .size(12.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.busy() {
-                        ui.spinner();
-                        ui.label(egui::RichText::new(format!("running: {}…", self.busy_label)).weak());
-                    }
-                    ui.checkbox(&mut self.auto_refresh, "auto-refresh");
-                    if ui
-                        .add_enabled(!self.busy(), egui::Button::new("Refresh now"))
-                        .clicked()
-                    {
-                        self.refresh_status();
-                        self.refresh_list();
-                    }
-                });
-            });
-            // verdict pill
-            if let Some(s) = &self.status {
-                let aligned = s.verdict == "ALIGNED";
-                let (fill, text) = if aligned {
-                    (
-                        egui::Color32::from_rgb(27, 94, 32),
-                        "ALIGNED — Strata's wall and DSH's window agree",
-                    )
-                } else {
-                    (
-                        egui::Color32::from_rgb(183, 28, 28),
-                        "DRIFT — the two sides disagree; do not trust session fill until fixed",
-                    )
-                };
+        // Edge panels first, central last — the order eframe 0.37 requires.
+        egui::Panel::left("sidebar")
+            .exact_size(248.0)
+            .frame(
                 egui::Frame::default()
-                    .fill(fill)
-                    .corner_radius(6)
-                    .inner_margin(6.0)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new(text).color(egui::Color32::WHITE).strong());
-                        });
-                    });
-            } else if !self.status_err.is_empty() {
-                ui.colored_label(egui::Color32::from_rgb(183, 28, 28), &self.status_err);
-            } else {
-                ui.label(egui::RichText::new("Reading current state…").weak());
-            }
-        });
+                    .fill(theme::SURFACE)
+                    .stroke(egui::Stroke::new(1.0, theme::LINE)),
+            )
+            .show(ui, |ui| self.ui_sidebar(ui));
 
-        // ---- tab bar
-        egui::Panel::top("tabs").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (tab, name) in [
-                    (Tab::Status, "Status & profiles"),
-                    (Tab::Apply, "Apply a corridor"),
-                    (Tab::Baselines, "Baselines"),
-                    (Tab::Watch, "Watch"),
-                ] {
-                    let selected = self.tab == tab;
-                    if ui
-                        .add_enabled(!self.busy(), egui::Button::new(name).selected(selected))
-                        .clicked()
-                    {
-                        self.tab = tab;
-                    }
-                }
+        egui::Panel::bottom("statusbar")
+            .frame(
+                egui::Frame::default()
+                    .fill(theme::SURFACE)
+                    .stroke(egui::Stroke::new(1.0, theme::LINE)),
+            )
+            .show(ui, |ui| self.ui_statusbar(ui));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::default().fill(theme::BG))
+            .show(ui, |ui| match self.page {
+                Page::Status => self.page_status(ui),
+                Page::Corridors => self.page_corridors(ui),
+                Page::Baselines => self.page_baselines(ui),
+                Page::Watch => self.page_watch(ui),
+                Page::Settings => self.page_settings(ui),
             });
-        });
-
-        // ---- details (raw output, never swallowed)
-        egui::Panel::bottom("details")
-            .resizable(true)
-            .show(ui, |ui| {
-                let header = if self.last_label.is_empty() {
-                    "Details — raw output of the last command".to_string()
-                } else {
-                    format!("Details — last command: {}", self.last_label)
-                };
-                egui::CollapsingHeader::new(header)
-                    .default_open(self.show_details)
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .max_height(220.0)
-                            .show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(if self.last_output.is_empty() {
-                                            "(no command run yet)"
-                                        } else {
-                                            &self.last_output
-                                        })
-                                        .monospace()
-                                        .size(12.0),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                    });
-            });
-
-        // ---- central content
-        egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Status => self.ui_status(ui),
-            Tab::Apply => self.ui_apply(ui),
-            Tab::Baselines => self.ui_baselines(ui),
-            Tab::Watch => self.ui_watch(ui),
-        });
     }
 }
 
 impl CorridorApp {
-    // ------------------------------------------------------------ Status tab
-    fn ui_status(&mut self, ui: &mut egui::Ui) {
-        let Some(s) = self.status.clone() else {
-            ui.centered_and_justified(|ui| {
-                ui.spinner();
-                ui.label("Reading the live corridor state…");
-            });
-            return;
-        };
-
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            // ---- the five numbers, in novice language
-            ui.heading("The corridor right now");
-            ui.add_space(4.0);
-            egui::Grid::new("status_grid")
-                .num_columns(2)
-                .spacing([24.0, 6.0])
+    fn ui_sidebar(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(14.0);
+        ui.horizontal(|ui| {
+            egui::Frame::default()
+                .fill(theme::ACCENT)
+                .corner_radius(8.0)
+                .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
-                    let tile = |ui: &mut egui::Ui, name: &str, value: String, note: &str| {
-                        ui.strong(name);
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(value).monospace().size(14.0));
-                            if !note.is_empty() {
-                                ui.label(egui::RichText::new(note).weak().size(11.0));
-                            }
-                        });
-                        ui.end_row();
-                    };
-                    tile(
-                        ui,
-                        "What Strata allows (the engine wall)",
-                        s.wall.map(fmt_window).unwrap_or_else(|| "unreachable".into()),
-                        "Strata's live n_ctx — the hard ceiling every request must fit under",
-                    );
-                    tile(
-                        ui,
-                        "What DSH thinks the window is",
-                        s.believed.map(fmt_window).unwrap_or_else(|| "no request yet".into()),
-                        "From the last logged request; must equal the wall above",
-                    );
-                    tile(
-                        ui,
-                        "Output cap per reply",
-                        s.max_tokens.map(fmt_tokens).unwrap_or_else(|| "unknown".into()),
-                        "Largest single reply DSH will ask for",
-                    );
-                    tile(
-                        ui,
-                        "Compaction trigger ratio",
-                        match s.ratio_patch {
-                            Some(r) => format!("{r}"),
-                            None => "none (DSH default 0.9 — zero margin!)".into(),
-                        },
-                        "Compaction starts at window × ratio; 0.75 is the verified corridor value",
-                    );
-                    tile(
-                        ui,
-                        "KV memory mode",
-                        s.kv.clone(),
-                        &s.kv_quality,
-                    );
+                    ui.label(egui::RichText::new("↔").size(15.0).color(theme::ACCENT_TEXT).strong());
                 });
-
-            // ---- drift / warnings as sentences
-            if !s.drift_reasons.is_empty() {
-                ui.add_space(8.0);
-                ui.colored_label(
-                    egui::Color32::from_rgb(183, 28, 28),
-                    egui::RichText::new("Why this is DRIFT:").strong(),
-                );
-                for r in &s.drift_reasons {
-                    ui.label(egui::RichText::new(format!("•  {r}")).color(egui::Color32::LIGHT_RED));
-                    ui.indent("hint", |ui| {
-                        ui.label(egui::RichText::new(format!("→  {}", drift_fix_hint(r))).weak().size(12.0));
-                    });
-                }
-            }
-            for w in &s.warnings {
-                ui.colored_label(
-                    egui::Color32::from_rgb(249, 168, 37),
-                    egui::RichText::new(format!("!  {w}")),
-                );
-            }
-            if !s.engine_warnings.is_empty() {
-                ui.add_space(4.0);
-                egui::CollapsingHeader::new(format!(
-                    "Engine log warnings ({} recent) — informational",
-                    s.engine_warnings.len()
-                ))
-                .show(ui, |ui| {
-                    for w in &s.engine_warnings {
-                        ui.label(egui::RichText::new(w).monospace().size(11.0).weak());
-                    }
-                });
-            }
-
-            // ---- profile cards
             ui.add_space(10.0);
-            ui.heading("Corridors you can switch between");
-            ui.label(
-                egui::RichText::new(
-                    "Each corridor is a whole declaration: Strata window + DSH window + compaction policy + KV mode. \
-                     The gate arithmetic below comes from the CLI — this app never recomputes it.",
-                )
-                .weak()
-                .size(12.0),
-            );
-            ui.add_space(4.0);
-            for p in self.list.profiles.clone() {
-                self.profile_card(ui, &p);
-            }
-            if self.list.profiles.is_empty() {
-                ui.label(egui::RichText::new("(no profiles loaded — press Refresh now)").weak());
-            }
-        });
-    }
-
-    fn profile_card(&mut self, ui: &mut egui::Ui, p: &ProfileInfo) {
-        let selected = self.selected_profile.as_deref() == Some(p.name.as_str());
-        let frame = egui::Frame::group(ui.style()).stroke(
-            if selected {
-                egui::Stroke::new(2.0, egui::Color32::from_rgb(46, 125, 50))
-            } else {
-                egui::Stroke::NONE
-            },
-        );
-        frame.show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let header = ui.selectable_label(selected, egui::RichText::new(&p.name).strong().size(14.0));
-                if header.clicked() {
-                    self.selected_profile = Some(p.name.clone());
-                }
-                if p.risk == "experimental" {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(249, 168, 37),
-                        egui::RichText::new("EXPERIMENTAL — needs the risk checkbox").strong(),
-                    );
-                }
-                if let Some(w) = p.window {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new(fmt_window(w)).monospace());
-                    });
-                }
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new("Corridor").size(20.0).color(theme::TEXT).strong());
+                ui.label(
+                    egui::RichText::new("Strata ↔ DSH context corridor")
+                        .size(theme::META)
+                        .color(theme::MUTED),
+                );
             });
-            if p.gate_ok {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "gate ok:  trigger {} + output {} = {} ≤ {}   (margin left {})",
-                            p.trigger.map(fmt_tokens).unwrap_or_default(),
-                            p.cap
-                                .zip(p.trigger)
-                                .map(|(c, t)| fmt_tokens(c - t))
-                                .unwrap_or_default(),
-                            p.cap.map(fmt_tokens).unwrap_or_default(),
-                            p.window.map(fmt_tokens).unwrap_or_default(),
-                            p.margin_left.map(fmt_tokens).unwrap_or_default(),
-                        ))
-                        .monospace()
-                        .size(12.0),
-                    );
-                });
+        });
+        ui.add_space(18.0);
+
+        let corridors_badge = self.list.profiles.len().to_string();
+        let baselines_badge = self.baseline_tags.len().to_string();
+        for (label, page, badge) in [
+            ("Status", Page::Status, None),
+            ("Corridors", Page::Corridors, Some(corridors_badge.as_str())),
+            ("Baselines", Page::Baselines, Some(baselines_badge.as_str())),
+            ("Watch", Page::Watch, None),
+            ("Settings", Page::Settings, None),
+        ] {
+            if widgets::nav(ui, label, self.page == page, badge) {
+                self.page = page;
+            }
+            ui.add_space(6.0);
+        }
+
+        // The live block sits toward the bottom of the rail, like the
+        // mockups: push it down with whatever space is left, never less.
+        ui.add_space((ui.available_height() - 130.0).max(0.0));
+        ui.label(
+            egui::RichText::new("LIVE STATE")
+                .size(theme::CARD_HEADING)
+                .color(theme::MUTED)
+                .strong(),
+        );
+        ui.add_space(6.0);
+        match &self.status {
+            Some(s) => {
+                let aligned = s.verdict == "ALIGNED";
+                widgets::pill(
+                    ui,
+                    if aligned { "ALIGNED" } else { "DRIFT" },
+                    if aligned { theme::OK } else { theme::DANGER_TEXT },
+                );
+                ui.add_space(6.0);
                 ui.label(
                     egui::RichText::new(format!(
-                        "compaction cadence ≈ {} tokens of growth between summaries  ·  KV: {}",
-                        p.cadence, p.kv_quality
+                        "wall {} · ratio {}",
+                        s.wall.map(crate::fmt_tokens).unwrap_or_default(),
+                        s.ratio_patch.map(|r| r.to_string()).unwrap_or_default(),
                     ))
-                    .weak()
-                    .size(12.0),
+                    .size(theme::META)
+                    .color(theme::MUTED),
                 );
-                if !p.quality.is_empty() {
-                    ui.group(|ui| {
-                        ui.label(
-                            egui::RichText::new(format!("Quality tradeoff:  {}", p.quality))
-                                .italics()
-                                .size(12.0),
-                        );
-                    });
-                }
+                ui.label(
+                    egui::RichText::new(format!("checked {}", crate::ago(self.last_refresh)))
+                        .size(theme::META)
+                        .color(theme::FAINT),
+                );
+            }
+            None => {
+                ui.label(
+                    egui::RichText::new("no data yet").size(theme::META).color(theme::FAINT),
+                );
+            }
+        }
+        ui.add_space(10.0);
+        widgets::rule(ui);
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new(if self.cli.is_some() {
+                "v0.1.0 · CLI found"
             } else {
-                ui.colored_label(
-                    egui::Color32::from_rgb(183, 28, 28),
-                    "This profile FAILS the corridor gate — the CLI will refuse it. See profiles/<name>.env.",
-                );
-            }
-        });
-        ui.add_space(4.0);
+                "v0.1.0 · CLI not found"
+            })
+            .size(theme::META)
+            .color(theme::FAINT),
+        );
+        ui.add_space(8.0);
     }
 
-    // ------------------------------------------------------------ Apply tab
-    fn ui_apply(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Switch to a corridor");
+    fn ui_statusbar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new(
-                    "Preview first — the dry run prints exactly what will change and writes nothing. \
-                     Applying writes the DSH compaction policy (hot-reloads) and Strata's instance file; \
-                     you then click Unload → Load in Strata.",
-                )
-                .weak()
-                .size(12.0),
-            );
-            ui.add_space(6.0);
-
-            // profile picker
-            ui.strong("Target corridor:");
-            for p in self.list.profiles.clone() {
-                let selected = self.selected_profile.as_deref() == Some(p.name.as_str());
-                let mut disabled = !p.gate_ok;
-                if p.risk == "experimental" && !self.know_risks {
-                    disabled = true;
-                }
-                let label = if p.gate_ok {
-                    format!("{}  —  {}", p.name, p.window.map(fmt_window).unwrap_or_default())
+                egui::RichText::new(if self.last_action.is_empty() {
+                    "No commands run yet"
                 } else {
-                    format!("{}  (gate fails — refused)", p.name)
-                };
-                let resp = ui.add_enabled(!disabled, egui::RadioButton::new(selected, label));
-                if resp.clicked() {
-                    self.selected_profile = Some(p.name.clone());
-                }
-                if p.risk == "experimental" {
-                    ui.indent("exp", |ui| {
-                        ui.checkbox(
-                            &mut self.know_risks,
-                            "I understand the experimental risks (VRAM margin, #2090 exposure) — mirrors --i-know-risks",
-                        );
-                    });
-                }
-            }
-
-            ui.add_space(8.0);
-            let Some(prof) = self.selected_profile.clone() else {
-                ui.label("Pick a corridor above first.");
-                return;
-            };
-            let prof_experimental = self
-                .list
-                .profiles
-                .iter()
-                .any(|p| p.name == prof && p.risk == "experimental");
-            let blocked = prof_experimental && !self.know_risks;
-            if blocked {
-                ui.colored_label(
-                    egui::Color32::from_rgb(249, 168, 37),
-                    "This corridor is experimental — tick the risk checkbox to unlock.",
-                );
-            }
-
-            ui.horizontal(|ui| {
-                let preview = ui
-                    .add_enabled(!self.busy() && !blocked, egui::Button::new("Preview changes (dry run)"))
-                    .clicked();
-                if preview {
-                    self.run_cli(
-                        &format!("dry-run {prof}"),
-                        vec![
-                            "apply".into(),
-                            prof.clone(),
-                            "--dry-run".into(),
-                            "--skip-poll".into(),
-                        ],
-                    );
-                }
-                let go = ui
-                    .add_enabled(!self.busy() && !blocked, egui::Button::new("Apply for real"))
-                    .clicked();
-                if go {
-                    let mut args = vec!["apply".to_string(), prof.clone(), "--skip-poll".to_string()];
-                    if prof_experimental {
-                        args.push("--i-know-risks".to_string());
-                    }
-                    self.run_cli(&format!("apply {prof}"), args);
-                }
-            });
-
-            // dry-run preview
-            if !self.dry_run_out.is_empty() {
-                ui.add_space(6.0);
-                ui.strong("Planned changes (dry run — nothing was written):");
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&self.dry_run_out).monospace().size(12.0))
-                            .wrap(),
-                    );
-                });
-            }
-
-            // after a real apply: manual steps
-            if !self.last_apply_out.is_empty() && self.last_label.starts_with("apply") {
-                ui.add_space(8.0);
-                ui.strong("Apply finished — your remaining manual steps:");
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.label("1.  In Strata: click Unload, then Load, for this model (Strata has no control API — this one click is irreducible).");
-                    ui.label("2.  Wait for the engine to come back (the CLI polls automatically when run from a terminal; here, press “Re-check now” below).");
-                    ui.label("3.  If status still says DRIFT about the DSH window: set contextWindow and max output token in Cherry Studio's provider config for the gateway model, then restart DSH.");
-                    ui.add_space(4.0);
-                    if ui.add_enabled(!self.busy(), egui::Button::new("Re-check now")).clicked() {
-                        self.refresh_status();
-                    }
-                });
-                egui::CollapsingHeader::new("Raw apply output").show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&self.last_apply_out).monospace().size(12.0))
-                            .wrap(),
-                    );
-                });
-            }
-        });
-    }
-
-    // ------------------------------------------------------------ Baselines tab
-    fn ui_baselines(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Baselines — your safety nets");
-            ui.label(
-                egui::RichText::new(
-                    "“shipped (known-good)” is the configuration verified healthy on 2026-12-30, bundled with the app. \
-                     “pristine” is whatever you had when you first applied a corridor. Every apply/revert also drops \
-                     timestamped backups under the toolkit's logs/backups/.",
-                )
-                .weak()
-                .size(12.0),
+                    &self.last_action
+                })
+                .size(theme::HINT)
+                .color(theme::MUTED),
             );
-            ui.add_space(8.0);
-
-            ui.strong("Capture a snapshot");
-            ui.horizontal(|ui| {
-                ui.label("tag:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.snap_tag)
-                        .desired_width(180.0)
-                        .hint_text("e.g. before-512k"),
-                );
-                let tag = self.snap_tag.trim().to_string();
-                if ui
-                    .add_enabled(!self.busy() && !tag.is_empty(), egui::Button::new("Snapshot now"))
-                    .clicked()
-                {
-                    self.run_cli("snapshot", vec!["snapshot".into(), tag]);
-                    self.snap_tag.clear();
-                }
-            });
-
-            ui.add_space(12.0);
-            ui.strong("Revert to");
-            for t in self.baseline_tags.clone() {
-                let selected = self.revert_target == t;
-                let key = t.split(' ').next().unwrap_or(&t).to_string();
-                if ui
-                    .add_enabled(!self.busy(), egui::RadioButton::new(selected, t.clone()))
-                    .clicked()
-                {
-                    self.revert_target = t.clone();
-                }
-                let _ = key;
-            }
-            ui.add_space(6.0);
-            if ui
-                .add_enabled(!self.busy(), egui::Button::new("Revert…"))
-                .clicked()
-            {
-                self.confirm_revert = true;
-            }
-            if self.confirm_revert {
-                egui::Window::new("Confirm revert")
-                    .collapsible(false)
-                    .resizable(false)
-                    .show(ctx_of(ui), |ui| {
-                        ui.label(format!(
-                            "Restore “{}”? This overwrites cordis.patch.yml and the Strata instance file.\n\
-                             A backup of the current state is kept first.",
-                            self.revert_target
-                        ));
-                        ui.horizontal(|ui| {
-                            if ui.button("Yes, revert").clicked() {
-                                self.confirm_revert = false;
-                                let target = self.revert_target.clone();
-                                let arg = if target.starts_with("shipped") {
-                                    "shipped".to_string()
-                                } else if target.starts_with("pristine") {
-                                    "pristine".to_string()
-                                } else {
-                                    target.clone()
-                                };
-                                self.run_cli("revert", vec!["revert".into(), "--to".into(), arg, "--skip-poll".into()]);
-                            }
-                            if ui.button("Cancel").clicked() {
-                                self.confirm_revert = false;
-                            }
-                        });
-                    });
-            }
-
-            if !self.last_apply_out.is_empty()
-                && (self.last_label.starts_with("revert") || self.last_label.starts_with("snapshot"))
-            {
-                ui.add_space(8.0);
-                egui::CollapsingHeader::new(format!("Raw output — {}", self.last_label)).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&self.last_apply_out).monospace().size(12.0))
-                            .wrap(),
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if self.busy() {
+                    ui.spinner();
+                    ui.label(
+                        egui::RichText::new(format!("running: {}…", self.busy_label))
+                            .size(theme::META)
+                            .color(theme::MUTED),
                     );
-                });
-            }
-        });
-    }
-
-    // ------------------------------------------------------------ Watch tab
-    fn ui_watch(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Watch — after you change anything");
-            ui.label(
-                egui::RichText::new(
-                    "Runs the CLI's watch command: tails the session log for request/context and compaction events, \
-                     and the engine log for #2090 / VRAM warnings, for the chosen number of seconds. \
-                     Send a message in DSH while it watches, then look for a compaction event.",
-                )
-                .weak()
-                .size(12.0),
-            );
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label("watch for");
-                ui.add(egui::DragValue::new(&mut self.watch_secs).range(5..=600).speed(5.0));
-                ui.label("seconds");
-                if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Start watching"))
-                    .clicked()
-                {
-                    self.watch_out.clear();
-                    self.run_cli(
-                        "watch",
-                        vec!["watch".into(), self.watch_secs.to_string()],
+                } else {
+                    let cli = self.cli.as_deref().unwrap_or("CLI not found");
+                    ui.label(
+                        egui::RichText::new(format!("watch: idle · {cli}"))
+                            .size(theme::META)
+                            .color(theme::FAINT),
                     );
                 }
             });
-            if !self.watch_out.is_empty() {
-                ui.add_space(8.0);
-                ui.strong("What happened:");
-                egui::Frame::group(ui.style()).show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(&self.watch_out).monospace().size(12.0))
-                            .wrap(),
-                    );
-                });
-            }
         });
     }
-}
-
-/// Small helper so the confirm modal can reach the egui context.
-fn ctx_of(ui: &egui::Ui) -> &egui::Context {
-    ui.ctx()
 }
 
 fn main() -> eframe::Result {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1024.0, 760.0])
-            .with_min_inner_size([780.0, 540.0])
+            .with_inner_size([1120.0, 780.0])
+            .with_min_inner_size([900.0, 600.0])
             .with_title("Corridor — Strata ↔ DSH context corridor"),
         ..Default::default()
     };

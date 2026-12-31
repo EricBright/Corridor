@@ -1,0 +1,178 @@
+//! The shared UI atoms every page is built from.
+//!
+//! Each atom exists because the mockups repeat it: a page header that states
+//! what the page is for, a bordered card with an uppercase heading, the
+//! title-plus-hint-left / value-right setting row, three button styles that
+//! make affordances legible (primary commits, secondary previews, danger
+//! reverts), and small pills for state badges. Keeping them here means a page
+//! file describes *content*, not chrome — which is what makes fast iteration
+//! cheap: a layout tweak touches one atom and every page follows.
+
+use eframe::egui::{self, Color32, Rect};
+
+use crate::theme;
+
+/// Blend `fg` over `bg` by `alpha`, the way the mockups' translucent fills do.
+pub fn blend(fg: Color32, bg: Color32, alpha: f32) -> Color32 {
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * alpha).round() as u8;
+    Color32::from_rgb(mix(bg.r(), fg.r()), mix(bg.g(), fg.g()), mix(bg.b(), fg.b()))
+}
+
+/// A 1 px hairline in the border tone, spanning the available width.
+pub fn rule(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, theme::LINE);
+}
+
+/// Page title plus the one-line statement of what the page is for. The second
+/// half exists so a novice can tell reading from doing before clicking anything.
+pub fn page_header(ui: &mut egui::Ui, title: &str, desc: &str) {
+    ui.label(egui::RichText::new(title).size(theme::PAGE_TITLE).color(theme::TEXT));
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new(desc).size(theme::HINT).color(theme::MUTED));
+    ui.add_space(12.0);
+}
+
+/// A bordered card with an uppercase heading, the card pattern from the mockups.
+pub fn card(ui: &mut egui::Ui, heading: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::default()
+        .fill(theme::SURFACE)
+        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(heading.to_uppercase())
+                    .size(theme::CARD_HEADING)
+                    .color(theme::MUTED),
+            );
+            ui.add_space(8.0);
+            add(ui);
+        });
+}
+
+/// Title and hint on the left, value on the right, hairline below — the
+/// setting-row pattern repopull uses and the mockups kept.
+pub fn setting_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    hint: &str,
+    value: &str,
+    value_color: Color32,
+    mono: bool,
+) {
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(title).size(theme::BODY).color(theme::TEXT).strong());
+            ui.label(egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut rt = egui::RichText::new(value).size(theme::VALUE).color(value_color);
+            if mono {
+                rt = rt.monospace();
+            }
+            ui.label(rt);
+        });
+    });
+    ui.add_space(8.0);
+    rule(ui);
+    ui.add_space(8.0);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Btn {
+    /// The committing action: filled Breeze blue.
+    Primary,
+    /// Preview / snapshot: neutral surface with a hairline.
+    Secondary,
+    /// Revert: outline only, negative tone.
+    Danger,
+}
+
+/// One of exactly three button styles, so affordance is legible without reading.
+pub fn button(ui: &mut egui::Ui, label: &str, kind: Btn, enabled: bool) -> egui::Response {
+    let (fill, stroke, text_color) = match kind {
+        Btn::Primary => (theme::ACCENT, egui::Stroke::NONE, theme::ACCENT_TEXT),
+        Btn::Secondary => (theme::SURFACE2, egui::Stroke::new(1.0, theme::LINE), theme::TEXT),
+        Btn::Danger => (Color32::TRANSPARENT, egui::Stroke::new(1.0, theme::DANGER), theme::DANGER_TEXT),
+    };
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(
+            egui::RichText::new(label).size(theme::BUTTON).color(text_color).strong(),
+        )
+        .fill(fill)
+        .stroke(stroke)
+        .min_size(egui::vec2(0.0, 34.0)),
+    )
+}
+
+/// A small state badge (gate ok, ACTIVE, EXPERIMENTAL, bundled, …).
+pub fn pill(ui: &mut egui::Ui, label: &str, fg: Color32) {
+    egui::Frame::default()
+        .fill(blend(fg, theme::SURFACE, 0.15))
+        .stroke(egui::Stroke::new(1.0, blend(fg, theme::SURFACE, 0.35)))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin { left: 8, right: 8, top: 2, bottom: 2 })
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(label).size(theme::META).color(fg).strong());
+        });
+}
+
+/// A sidebar navigation row: accent bar and filled background when selected.
+pub fn nav(ui: &mut egui::Ui, label: &str, selected: bool, badge: Option<&str>) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+    let fill = if selected || resp.hovered() { theme::SURFACE2 } else { Color32::TRANSPARENT };
+    ui.painter().rect_filled(rect, 8.0, fill);
+    if selected {
+        let bar = Rect::from_two_pos(
+            egui::pos2(rect.left(), rect.top() + 4.0),
+            egui::pos2(rect.left() + 3.0, rect.bottom() - 4.0),
+        );
+        ui.painter().rect_filled(bar, 2.0, theme::ACCENT);
+    }
+    ui.painter().text(
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::new(theme::BODY, egui::FontFamily::Proportional),
+        if selected { theme::TEXT } else { theme::MUTED },
+    );
+    if let Some(b) = badge {
+        let bw = 26.0;
+        let bx = rect.right() - bw - 8.0;
+        let badge_rect = Rect::from_two_pos(
+            egui::pos2(bx, rect.center().y - 9.0),
+            egui::pos2(bx + bw, rect.center().y + 9.0),
+        );
+        ui.painter().rect_filled(badge_rect, 9.0, theme::RAISED);
+        ui.painter().text(
+            badge_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            b,
+            egui::FontId::new(theme::META, egui::FontFamily::Proportional),
+            theme::TEXT,
+        );
+    }
+    resp.clicked()
+}
+
+/// The verdict banner at the top of Status: a tinted card with a status dot.
+pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
+    egui::Frame::default()
+        .fill(blend(tint, theme::BG, 0.10))
+        .stroke(egui::Stroke::new(1.0, blend(tint, theme::BG, 0.35)))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 12 })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 6.0, tint);
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new(text).size(theme::BODY).color(tint).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(right).size(theme::META).color(theme::MUTED));
+                });
+            });
+        });
+}

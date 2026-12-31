@@ -1,0 +1,119 @@
+//! The minimal settings page the owner approved: the knobs the app actually
+//! has today — where the CLI lives, how often Status re-reads, and whether the
+//! raw-output drawer opens by itself — plus an about block that names the
+//! palette and font sources instead of hiding them.
+
+use eframe::egui;
+
+use crate::{theme, widgets};
+
+impl crate::CorridorApp {
+    pub fn page_settings(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            widgets::page_header(
+                ui,
+                "Settings",
+                "App preferences — how Corridor talks to the CLI. Nothing here changes the corridor itself.",
+            );
+
+            widgets::card(ui, "General", |ui| {
+                setting_control_row(
+                    ui,
+                    "Corridor CLI path",
+                    "leave empty to auto-detect; the CORRIDOR_CLI environment variable wins",
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.cli_override)
+                                .hint_text("auto-detect")
+                                .desired_width(360.0),
+                        );
+                    },
+                );
+                ui.label(
+                    egui::RichText::new(match &self.cli {
+                        Some(p) => format!("detected: {p}"),
+                        None => "not found — set a path above or export CORRIDOR_CLI".to_string(),
+                    })
+                    .size(theme::META)
+                    .color(if self.cli.is_some() {
+                        theme::MUTED
+                    } else {
+                        theme::WARN
+                    }),
+                );
+
+                setting_control_row(
+                    ui,
+                    "Auto-refresh interval",
+                    "how often Status re-reads the live corridor",
+                    |ui| {
+                        ui.add(egui::DragValue::new(&mut self.refresh_secs).range(2..=120).speed(1.0));
+                        ui.label(egui::RichText::new("seconds").size(theme::BODY).color(theme::MUTED));
+                    },
+                );
+
+                setting_control_row(
+                    ui,
+                    "Open raw output after each command",
+                    "the drawer under “Recent commands” opens by itself after every CLI call",
+                    |ui| {
+                        ui.checkbox(&mut self.raw_auto, "");
+                    },
+                );
+            });
+
+            ui.add_space(14.0);
+            widgets::card(ui, "About", |ui| {
+                about_row(ui, "Version", "v0.1.0");
+                about_row(
+                    ui,
+                    "Palette",
+                    "KDE Breeze Dark, read from /usr/share/color-schemes/BreezeDark.colors",
+                );
+                about_row(
+                    ui,
+                    "Fonts",
+                    "Cantarell for prose, Fira Code for numbers — loaded from the system",
+                );
+                about_row(
+                    ui,
+                    "Source of truth",
+                    "the bash CLI; this app parses its --json and never recomputes the gate",
+                );
+            });
+        });
+    }
+}
+
+/// A settings row: bold title and hint on the left, a live control on the
+/// right, hairline below — the same shape as a setting row, with a widget
+/// instead of a value.
+fn setting_control_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    hint: &str,
+    control: impl FnOnce(&mut egui::Ui),
+) {
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(title).size(theme::BODY).color(theme::TEXT).strong());
+            ui.label(egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            control(ui);
+        });
+    });
+    ui.add_space(6.0);
+    widgets::rule(ui);
+    ui.add_space(6.0);
+}
+
+fn about_row(ui: &mut egui::Ui, title: &str, value: &str) {
+    ui.horizontal_top(|ui| {
+        ui.label(egui::RichText::new(title).size(theme::HINT).color(theme::MUTED));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(value).size(theme::HINT).color(theme::TEXT));
+        });
+    });
+    ui.add_space(6.0);
+}

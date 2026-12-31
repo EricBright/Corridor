@@ -1,0 +1,257 @@
+//! The read-only home page: verdict banner, the five numbers, drift and
+//! warnings in sentences, and the recent-commands ledger with the raw-output
+//! drawer. Nothing on this page writes anything, and the header says so.
+
+use eframe::egui;
+
+use crate::{theme, widgets, Page};
+
+impl crate::CorridorApp {
+    pub fn page_status(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            widgets::page_header(
+                ui,
+                "Status",
+                "Live health of the corridor — this page only reads; it never changes your settings.",
+            );
+
+            // Page-level controls, right-aligned: the refresh knob and the
+            // auto-refresh switch, both clearly switches rather than mysteries.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::button(ui, "Refresh now", widgets::Btn::Secondary, !self.busy()).clicked() {
+                    self.refresh_status();
+                    self.refresh_list();
+                }
+                ui.add_space(14.0);
+                ui.checkbox(&mut self.auto_refresh, "auto-refresh");
+            });
+            ui.add_space(10.0);
+
+            let Some(s) = self.status.clone() else {
+                if !self.status_err.is_empty() {
+                    ui.colored_label(theme::DANGER_TEXT, &self.status_err);
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Reading the live corridor state…");
+                    });
+                }
+                self.recent_commands_card(ui);
+                return;
+            };
+
+            let aligned = s.verdict == "ALIGNED";
+            let tint = if aligned { theme::OK } else { theme::DANGER_TEXT };
+            let verdict = if aligned {
+                "ALIGNED — Strata's wall and DSH's window agree".to_string()
+            } else {
+                "DRIFT — the two sides disagree; do not trust session fill until fixed".to_string()
+            };
+            widgets::banner(
+                ui,
+                tint,
+                &verdict,
+                &format!("checked {} · auto-refresh {} s", crate::ago(self.last_refresh), self.refresh_secs),
+            );
+            ui.add_space(12.0);
+
+            widgets::card(ui, "The five numbers", |ui| {
+                widgets::setting_row(
+                    ui,
+                    "What Strata allows (the engine wall)",
+                    "Strata's live n_ctx — the hard ceiling every request must fit under",
+                    &s.wall.map(crate::fmt_window).unwrap_or_else(|| "unreachable".into()),
+                    theme::TEXT,
+                    true,
+                );
+                widgets::setting_row(
+                    ui,
+                    "What DSH thinks the window is",
+                    "From the last logged request; must equal the wall above",
+                    &s.believed.map(crate::fmt_window).unwrap_or_else(|| "no request yet".into()),
+                    theme::TEXT,
+                    true,
+                );
+                widgets::setting_row(
+                    ui,
+                    "Output cap per reply",
+                    "Largest single reply DSH will ask for",
+                    &s.max_tokens.map(crate::fmt_tokens).unwrap_or_else(|| "unknown".into()),
+                    theme::TEXT,
+                    true,
+                );
+                widgets::setting_row(
+                    ui,
+                    "Compaction trigger ratio",
+                    "Compaction starts at window × ratio; 0.75 is the verified corridor value",
+                    &s.ratio_patch
+                        .map(|r| format!("{r}"))
+                        .unwrap_or_else(|| "none (DSH default 0.9 — zero margin!)".into()),
+                    theme::TEXT,
+                    true,
+                );
+                widgets::setting_row(
+                    ui,
+                    "KV memory mode",
+                    &s.kv_quality,
+                    &s.kv,
+                    theme::TEXT,
+                    false,
+                );
+            });
+
+            // Drift, warnings and engine noise as sentences, each with its fix.
+            if !s.drift_reasons.is_empty() {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new("Why this is DRIFT:")
+                        .size(theme::BODY)
+                        .color(theme::DANGER_TEXT)
+                        .strong(),
+                );
+                for r in &s.drift_reasons {
+                    ui.label(egui::RichText::new(format!("•  {r}")).size(theme::BODY).color(theme::DANGER_TEXT));
+                    ui.indent("hint", |ui| {
+                        ui.label(
+                            egui::RichText::new(format!("→  {}", crate::drift_fix_hint(r)))
+                                .size(theme::HINT)
+                                .color(theme::MUTED),
+                        );
+                    });
+                }
+            }
+            for w in &s.warnings {
+                ui.label(egui::RichText::new(format!("!  {w}")).size(theme::HINT).color(theme::WARN));
+            }
+            if !s.engine_warnings.is_empty() {
+                egui::CollapsingHeader::new(format!(
+                    "Engine log warnings ({} recent) — informational",
+                    s.engine_warnings.len()
+                ))
+                .show(ui, |ui| {
+                    for w in &s.engine_warnings {
+                        ui.label(
+                            egui::RichText::new(w).monospace().size(theme::META).color(theme::FAINT),
+                        );
+                    }
+                });
+            }
+            if s.drift_reasons.is_empty() && s.warnings.is_empty() {
+                let margin = s
+                    .profile
+                    .as_ref()
+                    .and_then(|p| p.margin_left)
+                    .map(crate::fmt_tokens)
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 5.0, theme::OK);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "No warnings — the gate arithmetic passes{}.",
+                            if margin.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" with {margin} tokens of margin")
+                            }
+                        ))
+                        .size(theme::HINT)
+                        .color(theme::MUTED),
+                    );
+                });
+            }
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new("Switch corridor →").color(theme::ACCENT).strong(),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    self.page = Page::Corridors;
+                }
+                ui.label(
+                    egui::RichText::new(
+                        "browse the declared corridors and preview a switch on the Corridors page",
+                    )
+                    .size(theme::HINT)
+                    .color(theme::MUTED),
+                );
+            });
+
+            self.recent_commands_card(ui);
+        });
+    }
+
+    /// The ledger of recent CLI calls, plus the on-demand raw-output drawer
+    /// that replaces the old permanently-docked bottom panel.
+    pub(crate) fn recent_commands_card(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(14.0);
+        widgets::card(ui, "Recent commands", |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(
+                            egui::RichText::new(if self.raw_open {
+                                "Hide raw output ←"
+                            } else {
+                                "Show raw output →"
+                            })
+                            .color(theme::ACCENT)
+                            .strong(),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                {
+                    self.raw_open = !self.raw_open;
+                }
+            });
+            if self.recent.is_empty() {
+                ui.label(egui::RichText::new("(no command run yet)").size(theme::HINT).color(theme::FAINT));
+            }
+            for r in self.recent.iter().take(4) {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                    let tint = if r.ok { theme::OK } else { theme::DANGER };
+                    ui.painter().circle_filled(rect.center(), 4.0, tint);
+                    ui.add_space(10.0);
+                    ui.label(egui::RichText::new(&r.cmd).monospace().size(theme::HINT).color(theme::TEXT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(crate::ago(r.at)).size(theme::META).color(theme::FAINT));
+                    });
+                });
+                ui.add_space(4.0);
+            }
+            if self.raw_open {
+                ui.add_space(6.0);
+                egui::Frame::default()
+                    .fill(theme::SURFACE2)
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .show(ui, |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(if self.last_output.is_empty() {
+                                            "(no command run yet)"
+                                        } else {
+                                            &self.last_output
+                                        })
+                                        .monospace()
+                                        .size(theme::META),
+                                    )
+                                    .wrap(),
+                                );
+                            });
+                    });
+            }
+        });
+    }
+}
