@@ -28,7 +28,6 @@ nice     = 10
 
 [absent]
 typecheck = "Bash has no type checker; shellcheck plus the suite's JSON-contract assertions carry the structural rules a type system would."
-build = "Nothing compiles: the toolkit is bash + facts files. Phase D's GUI will add a build gate under the D2 vetting protocol."
 contract = "The --json contract is asserted inside the test gate (suite section 13: additive-only key sets + the JSON-contract section); a separate contract gate would only duplicate it."
 
 [protected]
@@ -41,7 +40,7 @@ tests = ["test-corridor.sh"]
 id = "lint"
 kind = "lint"
 tier = "fast"
-run = "shellcheck --format=json strata-dsh-corridor.sh lib/corridor-common.sh test-corridor.sh"
+run = "shellcheck --format=json strata-dsh-corridor.sh lib/corridor-common.sh test-corridor.sh gui/facade-lint.sh"
 adapter = "shellcheck"
 paths = ["."]
 exts = [".sh"]
@@ -53,3 +52,62 @@ kind = "test"
 tier = "fast"
 run = "bash test-corridor.sh"
 timeout = 600
+
+# ---- GUI gates -------------------------------------------------------------
+#
+# Adopted 2026-12-31 with the owner's agreement ("adopt it"), after the
+# polish rounds closed the visual defect classes and the facade rule needed
+# enforcement. Every gate was measured before adoption: fmt clean after the
+# rustfmt normalization, clippy clean after its four findings were fixed at
+# their source, and the facade grep clean after the two help strings stopped
+# quoting corridor constants — all in commit 5668bc3. The floors start at
+# zero per finding code, as everywhere else in this file, and the ratchet
+# only ever allows them down. gui-test has no GUI tests yet: it compiles the
+# harness and runs whatever exists, so the first test written is gate-bound
+# from birth instead of waiting to be remembered.
+
+[[gates]]
+id = "gui-fmt"
+kind = "lint"
+tier = "fast"
+run = "bash gui/cargo.sh fmt --all -- --check"
+paths = ["gui/src"]
+exts = [".rs"]
+timeout = 300
+
+[[gates]]
+id = "gui-clippy"
+kind = "lint"
+tier = "fast"
+adapter = "clippy"
+run = "bash gui/cargo.sh clippy --all-targets --message-format=json -- -D warnings"
+paths = ["gui/src"]
+exts = [".rs"]
+timeout = 1200
+
+[[gates]]
+id = "gui-facade"
+kind = "lint"
+tier = "fast"
+run = "bash gui/facade-lint.sh"
+paths = ["gui/src"]
+exts = [".rs"]
+timeout = 60
+
+[[gates]]
+id = "gui-build"
+kind = "build"
+tier = "full"
+run = "bash gui/cargo.sh build --release"
+paths = ["gui/src"]
+exts = [".rs"]
+timeout = 1200
+
+[[gates]]
+id = "gui-test"
+kind = "test"
+tier = "full"
+run = "bash gui/cargo.sh test --workspace"
+paths = ["gui/src"]
+exts = [".rs"]
+timeout = 900
