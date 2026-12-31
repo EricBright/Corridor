@@ -55,16 +55,24 @@ exec "$HERE/usr/bin/corridor" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
-# 5. The desktop entry.
-cat > "$APPDIR/corridor.desktop" <<'EOF'
+# 5. The desktop entry: freedesktop-spec conformant, and carrying the custom
+#    keys AppImage managers read. The version is derived from the crate
+#    manifest so the bundle cannot drift from the manifest that names it.
+VERSION="$(sed -nE 's/^version = "([^"]+)"/\1/p' gui/Cargo.toml | head -1)"
+cat > "$APPDIR/corridor.desktop" <<EOF
 [Desktop Entry]
 Type=Application
+Version=1.5
 Name=Corridor
-Comment=Strata and DSH context corridor — status, corridors, baselines, watch
+Comment=Strata and DSH context corridor: status, corridors, baselines, watch
+Keywords=context;window;corridor;strata;dsh;llm;
 Exec=corridor
 Icon=corridor
 Terminal=false
 Categories=Utility;
+X-AppImage-Name=Corridor
+X-AppImage-Version=$VERSION
+X-AppImage-Arch=x86_64
 EOF
 
 # 6. Package, then the two side files, from inside dist/.
@@ -83,7 +91,7 @@ name; the filename is set by the argument, so the CiteWell-shaped
 | Path | Content |
 |---|---|
 | `AppRun` | the shell launcher; execs the bundled binary |
-| `corridor.desktop` | desktop entry |
+| `corridor.desktop` | desktop entry: spec conformant (see below), carrying the `X-AppImage-Name`, `X-AppImage-Version`, and `X-AppImage-Arch` keys that AppImage managers read; the version is derived from `gui/Cargo.toml` |
 | `corridor.png`, `.DirIcon` | icon at the bundle root and the dir icon link |
 | `usr/bin/corridor` | the release binary — about 21 MB stripped |
 | `usr/share/icons/hicolor/256x256/apps/corridor.png` | icon-theme entry |
@@ -95,6 +103,14 @@ of driver-version skew on a machine that already has working drivers. The
 consequence is honest and should be stated rather than discovered: the bundle
 runs on a machine with the same graphics stack this one has, and a machine
 without it will fail at launch, not at install.
+
+## Conformance, and the key that is not there
+
+The desktop entry passes `desktop-file-validate`, freedesktop's own conformance tool, with no warnings and no errors, and it carries the three custom keys the AppImage project defines for desktop integration. Two decisions inside it deserve a sentence each, because both are traps that cost a rebuild to find.
+
+The first is the key managers read for the version. Gear Lever and its peers do not guess: they read `X-AppImage-Version` from the embedded desktop entry, and an entry without the key shows up in the manager with no version at all. The AppImage project defines that key and its siblings (`X-AppImage-Name`, `X-AppImage-Arch`) in its desktop-integration reference; the recipe derives `X-AppImage-Version` from `gui/Cargo.toml`, so the bundle's version cannot drift from the manifest that names it.
+
+The second is the key that is not there. The package should point back to its repository, and the first draft of this recipe answered with the desktop entry's `URL=` key. The validator rejects that: `URL` is defined only for `Type=Link`, and a conformant `Type=Application` entry has no homepage field at all. Conformance won, and the home link lives where strangers actually look: the README, the release notes, and the repository's About section. Should a manager-side homepage ever become worth carrying, the spec-legal carrier is a private `X-` key; no consumer reads one today, so none is carried.
 
 ## Verify
 
@@ -128,6 +144,17 @@ The `sha256sum -c` must say OK and the `cmp` must be silent with the echo
 after it; a mismatch means one file of the triple was rebuilt without the
 other, which is the failure mode this triple exists to prevent. Both checks
 were run on 2026-12-31 and both passed against the bundle above.
+
+The entry inside the bundle is the entry that ships, so conformance is checked where the entry lives, not where it was written:
+
+```bash
+T=$(mktemp -d) && cp -p dist/Corridor-x86_64.AppImage "$T"/ && cd "$T" \
+  && ./Corridor-x86_64.AppImage --appimage-extract '*.desktop' >/dev/null \
+  && desktop-file-validate squashfs-root/corridor.desktop \
+  && grep X-AppImage squashfs-root/corridor.desktop
+```
+
+The validator must stay silent and the `grep` must show `X-AppImage-Version` with the manifest's value.
 
 Why not run the `zsync` client as the check? Because it is a downloader, not
 an offline verifier. Its block hashes are validated against bytes it fetches,
