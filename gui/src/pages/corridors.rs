@@ -218,7 +218,8 @@ impl crate::CorridorApp {
                         "",
                     );
                     ui.add_space(8.0);
-                    ui.checkbox(
+                    widgets::ack_row(
+                        ui,
                         &mut self.know_risks,
                         "I understand the experimental risks (VRAM margin, #2090 exposure) — mirrors --i-know-risks",
                     );

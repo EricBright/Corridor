@@ -333,10 +333,15 @@ impl CorridorApp {
 
     fn refresh_status(&mut self) {
         let mut args = vec!["status".to_string(), "--json".to_string()];
+        // The label carries the profile so the ledger and the drawer show the
+        // command as it runs ("status 256k-corridor") instead of four bare
+        // "status" rows that read like a bug (owner's screenshot, 2026-12-31).
+        let mut label = "status".to_string();
         if let Some(p) = &self.selected_profile {
             args.insert(1, p.clone());
+            label = format!("status {p}");
         }
-        self.run_cli("status", args);
+        self.run_cli(&label, args);
     }
 
     fn refresh_list(&mut self) {
@@ -370,7 +375,9 @@ impl CorridorApp {
             }
 
             match label.as_str() {
-                "status" => {
+                // The label now carries the profile ("status 256k-corridor"),
+                // so this arm matches on the prefix.
+                _ if label.starts_with("status") => {
                     self.last_refresh = Instant::now();
                     match serde_json::from_str::<StatusJson>(&out.stdout) {
                         Ok(s) => {

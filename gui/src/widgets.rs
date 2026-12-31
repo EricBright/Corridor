@@ -89,9 +89,12 @@ pub fn setting_row(
             value_color,
         );
     });
-    ui.add_space(8.0);
+    // Tighter rhythm: the mockups pack a row at ~53 px and these rows measured
+    // ~75 on the owner's window. The trailing space is the part of the pitch
+    // under my control without touching the type scale.
+    ui.add_space(5.0);
     rule(ui);
-    ui.add_space(8.0);
+    ui.add_space(5.0);
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -170,6 +173,61 @@ pub fn nav(ui: &mut egui::Ui, label: &str, selected: bool, badge: Option<&str>) 
         );
     }
     resp.clicked()
+}
+
+/// The experimental-risk acknowledgement: a bordered row with a drawn box.
+/// The owner marked it 2026-12-31 — "checkbox almost invisible" — and they
+/// were right: egui draws its checkbox square in the dark theme's
+/// noninteractive tone, so the one control that unlocks Apply was the least
+/// visible thing on the card. This row draws its own box in a tone that reads
+/// against the card, lights its fill and border when acknowledged, and takes
+/// the click on the whole row so the target is never a 14 px square.
+pub fn ack_row(ui: &mut egui::Ui, on: &mut bool, text: &str) {
+    let frame = egui::Frame::default()
+        .fill(if *on {
+            blend(theme::ACCENT, theme::SURFACE2, 0.12)
+        } else {
+            theme::SURFACE2
+        })
+        .stroke(egui::Stroke::new(
+            if *on { 1.5 } else { 1.0 },
+            if *on { theme::ACCENT } else { theme::LINE },
+        ))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 10 });
+    let ir = frame.show(ui, |ui| {
+        ui.horizontal_top(|ui| {
+            let (box_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            if *on {
+                ui.painter().rect_filled(box_rect, 4.0, theme::ACCENT);
+                ui.painter().text(
+                    box_rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "✓",
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    theme::ACCENT_TEXT,
+                );
+            } else {
+                ui.painter().rect(
+                    box_rect,
+                    4.0,
+                    Color32::TRANSPARENT,
+                    egui::Stroke::new(1.5, theme::MUTED),
+                    egui::StrokeKind::Middle,
+                );
+            }
+            ui.add_space(10.0);
+            ui.add(
+                egui::Label::new(egui::RichText::new(text).size(theme::HINT).color(theme::TEXT)).wrap(),
+            );
+        });
+    });
+    // The whole row is the click target; interacting after the frame puts this
+    // response on top of everything drawn inside.
+    let resp = ui.interact(ir.response.rect, ui.make_persistent_id("ack_row"), egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+    }
 }
 
 /// A pill-shaped on/off switch, the mockups' style. egui's checkbox reads as

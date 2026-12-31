@@ -57,7 +57,12 @@ impl crate::CorridorApp {
                     "Open raw output after each command",
                     "the drawer under “Recent commands” opens by itself after every CLI call",
                     |ui| {
-                        ui.checkbox(&mut self.raw_auto, "");
+                        // A switch, not egui's checkbox: the checkbox square
+                        // is nearly invisible on the dark card (the owner
+                        // marked the same defect on Corridors, 2026-12-31),
+                        // and this setting is a stable two-state thing, which
+                        // is what a switch reads as.
+                        widgets::toggle(ui, &mut self.raw_auto);
                     },
                 );
             });
