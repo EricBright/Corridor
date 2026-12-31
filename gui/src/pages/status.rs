@@ -98,10 +98,15 @@ impl crate::CorridorApp {
                 widgets::setting_row(
                     ui,
                     "Compaction trigger ratio",
-                    "Compaction starts at window × ratio; 0.75 is the verified corridor value",
+                    // The hint states the mechanism, not the constant: the
+                    // verified corridor value lives in the docs and in the
+                    // CLI's --json, and the GUI quoting it from memory is
+                    // exactly the facade rule's violation (D1, "no facts in
+                    // UI"). The value column shows the live patched number.
+                    "Compaction starts at window × ratio — the lower the ratio, the earlier compaction begins",
                     &s.ratio_patch
                         .map(|r| format!("{r}"))
-                        .unwrap_or_else(|| "none (DSH default 0.9 — zero margin!)".into()),
+                        .unwrap_or_else(|| "none (DSH's own default — no margin left)".into()),
                     theme::TEXT,
                     true,
                 );
@@ -207,7 +212,8 @@ impl crate::CorridorApp {
     pub(crate) fn recent_commands_card(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         widgets::card(ui, "Recent commands", |ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+            let (rect, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
@@ -229,20 +235,33 @@ impl crate::CorridorApp {
                 }
             });
             if self.recent.is_empty() {
-                ui.label(egui::RichText::new("(no command run yet)").size(theme::HINT).color(theme::FAINT));
+                ui.label(
+                    egui::RichText::new("(no command run yet)")
+                        .size(theme::HINT)
+                        .color(theme::FAINT),
+                );
             }
             for r in self.recent.iter().take(4) {
                 ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
                     let tint = if r.ok { theme::OK } else { theme::DANGER };
                     ui.painter().circle_filled(rect.center(), 4.0, tint);
                     ui.add_space(10.0);
-                    ui.label(egui::RichText::new(&r.cmd).monospace().size(theme::HINT).color(theme::TEXT));
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+                    ui.label(
+                        egui::RichText::new(r.cmd.as_str())
+                            .monospace()
+                            .size(theme::HINT)
+                            .color(theme::TEXT),
+                    );
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 18.0),
+                        egui::Sense::hover(),
+                    );
                     ui.painter().text(
                         egui::pos2(rect.right() - 4.0, rect.center().y),
                         egui::Align2::RIGHT_CENTER,
-                        &crate::ago(r.at),
+                        crate::ago(r.at),
                         egui::FontId::new(theme::META, egui::FontFamily::Proportional),
                         theme::FAINT,
                     );

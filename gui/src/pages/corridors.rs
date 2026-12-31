@@ -90,19 +90,27 @@ impl crate::CorridorApp {
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
-                            egui::RichText::new(&p.name).size(theme::BODY).color(theme::TEXT).strong(),
+                            egui::RichText::new(&p.name)
+                                .size(theme::BODY)
+                                .color(theme::TEXT)
+                                .strong(),
                         );
                         ui.label(
                             egui::RichText::new(format!(
                                 "window {} · {}",
-                                p.window.map(crate::fmt_window).unwrap_or_else(|| "?".into()),
+                                p.window
+                                    .map(crate::fmt_window)
+                                    .unwrap_or_else(|| "?".into()),
                                 p.risk,
                             ))
                             .size(theme::META)
                             .color(theme::MUTED),
                         );
                     });
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 26.0),
+                        egui::Sense::hover(),
+                    );
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                     child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if !p.gate_ok {
@@ -265,18 +273,24 @@ impl crate::CorridorApp {
             return;
         }
         ui.add_space(14.0);
-        widgets::card(ui, "Planned changes (dry run — nothing was written)", |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(200.0)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(&self.dry_run_out).monospace().size(theme::META),
-                        )
-                        .wrap(),
-                    );
-                });
-        });
+        widgets::card(
+            ui,
+            "Planned changes (dry run — nothing was written)",
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(200.0)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&self.dry_run_out)
+                                    .monospace()
+                                    .size(theme::META),
+                            )
+                            .wrap(),
+                        );
+                    });
+            },
+        );
     }
 
     /// After a real apply: the manual steps Strata forces, and a re-check.
@@ -287,10 +301,17 @@ impl crate::CorridorApp {
         ui.add_space(14.0);
         widgets::card(ui, "Apply finished — your remaining manual steps", |ui| {
             ui.label(egui::RichText::new("1.  In Strata: click Unload, then Load, for this model (Strata has no control API — this one click is irreducible).").size(theme::HINT).color(theme::MUTED));
-            ui.label(egui::RichText::new("2.  Wait for the engine to come back, then press “Re-check now” below.").size(theme::HINT).color(theme::MUTED));
+            ui.label(
+                egui::RichText::new(
+                    "2.  Wait for the engine to come back, then press “Re-check now” below.",
+                )
+                .size(theme::HINT)
+                .color(theme::MUTED),
+            );
             ui.label(egui::RichText::new("3.  If status still says DRIFT about the DSH window: set contextWindow and max output token in Cherry Studio's provider config for the gateway model, then restart DSH.").size(theme::HINT).color(theme::MUTED));
             ui.add_space(8.0);
-            if widgets::button(ui, "Re-check now", widgets::Btn::Secondary, !self.busy()).clicked() {
+            if widgets::button(ui, "Re-check now", widgets::Btn::Secondary, !self.busy()).clicked()
+            {
                 self.refresh_status();
                 self.refresh_list();
             }

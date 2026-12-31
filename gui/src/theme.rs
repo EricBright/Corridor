@@ -77,7 +77,7 @@ const FIRA_CODE: [&str; 1] = ["/usr/share/fonts/fira-code/FiraCode-Regular.ttf"]
 pub fn install(ctx: &Context) {
     install_fonts(ctx);
     ctx.set_visuals(visuals());
-    ctx.style_mut_of(egui::Theme::Dark, |style| apply_styles(style));
+    ctx.style_mut_of(egui::Theme::Dark, apply_styles);
 }
 
 fn visuals() -> egui::Visuals {
@@ -121,9 +121,10 @@ fn install_fonts(ctx: &Context) {
 
     if let Some(path) = CANTARELL.iter().find(|p| Path::new(p).exists()) {
         if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("Cantarell".to_string(), Arc::new(FontData::from_owned(bytes)));
+            fonts.font_data.insert(
+                "Cantarell".to_string(),
+                Arc::new(FontData::from_owned(bytes)),
+            );
             if let Some(chain) = fonts.families.get_mut(&FontFamily::Proportional) {
                 chain.insert(0, "Cantarell".to_string());
             }
@@ -132,9 +133,10 @@ fn install_fonts(ctx: &Context) {
     }
     if let Some(path) = FIRA_CODE.iter().find(|p| Path::new(p).exists()) {
         if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("Fira Code".to_string(), Arc::new(FontData::from_owned(bytes)));
+            fonts.font_data.insert(
+                "Fira Code".to_string(),
+                Arc::new(FontData::from_owned(bytes)),
+            );
             if let Some(chain) = fonts.families.get_mut(&FontFamily::Monospace) {
                 chain.insert(0, "Fira Code".to_string());
             }
@@ -149,11 +151,26 @@ fn install_fonts(ctx: &Context) {
 /// The approved type scale and Breeze-sized spacing.
 fn apply_styles(style: &mut Style) {
     style.text_styles = [
-        (egui::TextStyle::Body, egui::FontId::new(BODY, FontFamily::Proportional)),
-        (egui::TextStyle::Button, egui::FontId::new(BUTTON, FontFamily::Proportional)),
-        (egui::TextStyle::Heading, egui::FontId::new(PAGE_TITLE, FontFamily::Proportional)),
-        (egui::TextStyle::Small, egui::FontId::new(META, FontFamily::Proportional)),
-        (egui::TextStyle::Monospace, egui::FontId::new(VALUE, FontFamily::Monospace)),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(BODY, FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(BUTTON, FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(PAGE_TITLE, FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(META, FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(VALUE, FontFamily::Monospace),
+        ),
     ]
     .into();
     style.spacing.item_spacing = egui::vec2(10.0, 8.0);
@@ -167,7 +184,12 @@ fn apply_styles(style: &mut Style) {
     // nothing changes size, and the widest content ("watch for 600
     // seconds" with monospace digits) still fits under that floor.
     style.drag_value_text_style = egui::TextStyle::Monospace;
-    style.spacing.window_margin = egui::Margin { left: 14, right: 14, top: 10, bottom: 10 };
+    style.spacing.window_margin = egui::Margin {
+        left: 14,
+        right: 14,
+        top: 10,
+        bottom: 10,
+    };
     style.spacing.button_padding = egui::vec2(14.0, 7.0);
     style.spacing.icon_spacing = 6.0;
     // Solid scrollbars that reserve a gutter instead of floating over the

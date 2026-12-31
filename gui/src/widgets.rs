@@ -15,21 +15,34 @@ use crate::theme;
 /// Blend `fg` over `bg` by `alpha`, the way the mockups' translucent fills do.
 pub fn blend(fg: Color32, bg: Color32, alpha: f32) -> Color32 {
     let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * alpha).round() as u8;
-    Color32::from_rgb(mix(bg.r(), fg.r()), mix(bg.g(), fg.g()), mix(bg.b(), fg.b()))
+    Color32::from_rgb(
+        mix(bg.r(), fg.r()),
+        mix(bg.g(), fg.g()),
+        mix(bg.b(), fg.b()),
+    )
 }
 
 /// A 1 px hairline in the border tone, spanning the available width.
 pub fn rule(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, 0.0, theme::LINE);
 }
 
 /// Page title plus the one-line statement of what the page is for. The second
 /// half exists so a novice can tell reading from doing before clicking anything.
 pub fn page_header(ui: &mut egui::Ui, title: &str, desc: &str) {
-    ui.label(egui::RichText::new(title).size(theme::PAGE_TITLE).color(theme::TEXT));
+    ui.label(
+        egui::RichText::new(title)
+            .size(theme::PAGE_TITLE)
+            .color(theme::TEXT),
+    );
     ui.add_space(2.0);
-    ui.label(egui::RichText::new(desc).size(theme::HINT).color(theme::MUTED));
+    ui.label(
+        egui::RichText::new(desc)
+            .size(theme::HINT)
+            .color(theme::MUTED),
+    );
     ui.add_space(12.0);
 }
 
@@ -74,17 +87,31 @@ pub fn setting_row(
     // desktop screenshots with floating controls and missing rows.
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
-            ui.label(egui::RichText::new(title).size(theme::BODY).color(theme::TEXT).strong());
-            ui.label(egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED));
+            ui.label(
+                egui::RichText::new(title)
+                    .size(theme::BODY)
+                    .color(theme::TEXT)
+                    .strong(),
+            );
+            ui.label(
+                egui::RichText::new(hint)
+                    .size(theme::HINT)
+                    .color(theme::MUTED),
+            );
         });
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
         ui.painter().text(
             egui::pos2(rect.right() - 4.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             value,
             egui::FontId::new(
                 theme::VALUE,
-                if mono { egui::FontFamily::Monospace } else { egui::FontFamily::Proportional },
+                if mono {
+                    egui::FontFamily::Monospace
+                } else {
+                    egui::FontFamily::Proportional
+                },
             ),
             value_color,
         );
@@ -111,13 +138,24 @@ pub enum Btn {
 pub fn button(ui: &mut egui::Ui, label: &str, kind: Btn, enabled: bool) -> egui::Response {
     let (fill, stroke, text_color) = match kind {
         Btn::Primary => (theme::ACCENT, egui::Stroke::NONE, theme::ACCENT_TEXT),
-        Btn::Secondary => (theme::SURFACE2, egui::Stroke::new(1.0, theme::LINE), theme::TEXT),
-        Btn::Danger => (Color32::TRANSPARENT, egui::Stroke::new(1.0, theme::DANGER), theme::DANGER_TEXT),
+        Btn::Secondary => (
+            theme::SURFACE2,
+            egui::Stroke::new(1.0, theme::LINE),
+            theme::TEXT,
+        ),
+        Btn::Danger => (
+            Color32::TRANSPARENT,
+            egui::Stroke::new(1.0, theme::DANGER),
+            theme::DANGER_TEXT,
+        ),
     };
     ui.add_enabled(
         enabled,
         egui::Button::new(
-            egui::RichText::new(label).size(theme::BUTTON).color(text_color).strong(),
+            egui::RichText::new(label)
+                .size(theme::BUTTON)
+                .color(text_color)
+                .strong(),
         )
         .fill(fill)
         .stroke(stroke)
@@ -131,16 +169,31 @@ pub fn pill(ui: &mut egui::Ui, label: &str, fg: Color32) {
         .fill(blend(fg, theme::SURFACE, 0.15))
         .stroke(egui::Stroke::new(1.0, blend(fg, theme::SURFACE, 0.35)))
         .corner_radius(10.0)
-        .inner_margin(egui::Margin { left: 8, right: 8, top: 2, bottom: 2 })
+        .inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 2,
+            bottom: 2,
+        })
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(label).size(theme::META).color(fg).strong());
+            ui.label(
+                egui::RichText::new(label)
+                    .size(theme::META)
+                    .color(fg)
+                    .strong(),
+            );
         });
 }
 
 /// A sidebar navigation row: accent bar and filled background when selected.
 pub fn nav(ui: &mut egui::Ui, label: &str, selected: bool, badge: Option<&str>) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
-    let fill = if selected || resp.hovered() { theme::SURFACE2 } else { Color32::TRANSPARENT };
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+    let fill = if selected || resp.hovered() {
+        theme::SURFACE2
+    } else {
+        Color32::TRANSPARENT
+    };
     ui.painter().rect_filled(rect, 8.0, fill);
     if selected {
         let bar = Rect::from_two_pos(
@@ -193,13 +246,21 @@ pub fn radio_row(ui: &mut egui::Ui, selected: bool, text: &str) -> bool {
             if selected { theme::ACCENT } else { theme::LINE },
         ))
         .corner_radius(8.0)
-        .inner_margin(egui::Margin { left: 12, right: 12, top: 9, bottom: 9 });
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 12,
+            top: 9,
+            bottom: 9,
+        });
     let ir = frame.show(ui, |ui| {
         ui.horizontal(|ui| {
-            let (circle_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            let (circle_rect, _) =
+                ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
             if selected {
-                ui.painter().circle_filled(circle_rect.center(), 9.0, theme::ACCENT);
-                ui.painter().circle_filled(circle_rect.center(), 3.5, theme::ACCENT_TEXT);
+                ui.painter()
+                    .circle_filled(circle_rect.center(), 9.0, theme::ACCENT);
+                ui.painter()
+                    .circle_filled(circle_rect.center(), 3.5, theme::ACCENT_TEXT);
             } else {
                 ui.painter().circle(
                     circle_rect.center(),
@@ -209,10 +270,18 @@ pub fn radio_row(ui: &mut egui::Ui, selected: bool, text: &str) -> bool {
                 );
             }
             ui.add_space(10.0);
-            ui.add(egui::Label::new(egui::RichText::new(text).size(theme::HINT).color(theme::TEXT)));
+            ui.add(egui::Label::new(
+                egui::RichText::new(text)
+                    .size(theme::HINT)
+                    .color(theme::TEXT),
+            ));
         });
     });
-    let resp = ui.interact(ir.response.rect, ui.make_persistent_id(("radio_row", text)), egui::Sense::click());
+    let resp = ui.interact(
+        ir.response.rect,
+        ui.make_persistent_id(("radio_row", text)),
+        egui::Sense::click(),
+    );
     if resp.clicked() {
         return true;
     }
@@ -238,10 +307,16 @@ pub fn ack_row(ui: &mut egui::Ui, on: &mut bool, text: &str) {
             if *on { theme::ACCENT } else { theme::LINE },
         ))
         .corner_radius(8.0)
-        .inner_margin(egui::Margin { left: 12, right: 12, top: 10, bottom: 10 });
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 12,
+            top: 10,
+            bottom: 10,
+        });
     let ir = frame.show(ui, |ui| {
         ui.horizontal_top(|ui| {
-            let (box_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            let (box_rect, _) =
+                ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
             if *on {
                 ui.painter().rect_filled(box_rect, 4.0, theme::ACCENT);
                 ui.painter().text(
@@ -262,13 +337,22 @@ pub fn ack_row(ui: &mut egui::Ui, on: &mut bool, text: &str) {
             }
             ui.add_space(10.0);
             ui.add(
-                egui::Label::new(egui::RichText::new(text).size(theme::HINT).color(theme::TEXT)).wrap(),
+                egui::Label::new(
+                    egui::RichText::new(text)
+                        .size(theme::HINT)
+                        .color(theme::TEXT),
+                )
+                .wrap(),
             );
         });
     });
     // The whole row is the click target; interacting after the frame puts this
     // response on top of everything drawn inside.
-    let resp = ui.interact(ir.response.rect, ui.make_persistent_id("ack_row"), egui::Sense::click());
+    let resp = ui.interact(
+        ir.response.rect,
+        ui.make_persistent_id("ack_row"),
+        egui::Sense::click(),
+    );
     if resp.clicked() {
         *on = !*on;
     }
@@ -285,12 +369,21 @@ pub fn toggle(ui: &mut egui::Ui, on: &mut bool) {
     } else {
         egui::Stroke::new(1.0, theme::LINE)
     };
-    ui.painter().rect(rect, 12.0, track, stroke, egui::StrokeKind::Middle);
-    let knob_x = if *on { rect.right() - 12.0 } else { rect.left() + 12.0 };
+    ui.painter()
+        .rect(rect, 12.0, track, stroke, egui::StrokeKind::Middle);
+    let knob_x = if *on {
+        rect.right() - 12.0
+    } else {
+        rect.left() + 12.0
+    };
     ui.painter().circle_filled(
         egui::pos2(knob_x, rect.center().y),
         8.0,
-        if *on { theme::ACCENT_TEXT } else { theme::MUTED },
+        if *on {
+            theme::ACCENT_TEXT
+        } else {
+            theme::MUTED
+        },
     );
     if response.clicked() {
         *on = !*on;
@@ -303,17 +396,34 @@ pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
         .fill(blend(tint, theme::BG, 0.10))
         .stroke(egui::Stroke::new(1.0, blend(tint, theme::BG, 0.35)))
         .corner_radius(10.0)
-        .inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 12 })
+        .inner_margin(egui::Margin {
+            left: 16,
+            right: 16,
+            top: 12,
+            bottom: 12,
+        })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 6.0, tint);
                 ui.add_space(10.0);
                 // Wraps: at narrow window widths the banner's sentence is
                 // longer than the card, and a non-wrapping label clipped it
                 // mid-word (measured at 1146 px, 2026-12-31).
-                ui.add(egui::Label::new(egui::RichText::new(text).size(theme::BODY).color(tint).strong()).wrap());
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(text)
+                            .size(theme::BODY)
+                            .color(tint)
+                            .strong(),
+                    )
+                    .wrap(),
+                );
+                let (rect, _) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 20.0),
+                    egui::Sense::hover(),
+                );
                 ui.painter().text(
                     egui::pos2(rect.right() - 4.0, rect.center().y),
                     egui::Align2::RIGHT_CENTER,

@@ -306,7 +306,8 @@ impl CorridorApp {
 
     fn run_cli(&mut self, label: &str, args: Vec<String>) {
         let Some(cli) = self.effective_cli() else {
-            self.status_err = "Corridor CLI not found. Set CORRIDOR_CLI or a path in Settings.".to_string();
+            self.status_err =
+                "Corridor CLI not found. Set CORRIDOR_CLI or a path in Settings.".to_string();
             return;
         };
         let tx = self.tx.clone();
@@ -368,7 +369,14 @@ impl CorridorApp {
             } else {
                 format!("{cmd} · failed (exit {})", out.code)
             };
-            self.recent.insert(0, Recent { cmd, at: Instant::now(), ok });
+            self.recent.insert(
+                0,
+                Recent {
+                    cmd,
+                    at: Instant::now(),
+                    ok,
+                },
+            );
             self.recent.truncate(8);
             if self.raw_auto {
                 self.raw_open = true;
@@ -396,7 +404,10 @@ impl CorridorApp {
                 _ if label.starts_with("dry-run") => {
                     self.dry_run_out = out.stdout;
                 }
-                _ if label.starts_with("apply") || label.starts_with("revert") || label.starts_with("snapshot") => {
+                _ if label.starts_with("apply")
+                    || label.starts_with("revert")
+                    || label.starts_with("snapshot") =>
+                {
                     self.last_apply_out = out.stdout.clone();
                     // Mutations change the world: re-read both views.
                     self.refresh_status();
@@ -466,7 +477,12 @@ impl eframe::App for CorridorApp {
                     // sit inside it, and the live block is indented below to
                     // the nav rows' text column so the rail keeps a single
                     // left edge for its text instead of two.
-                    .inner_margin(egui::Margin { left: 16, right: 16, top: 0, bottom: 0 }),
+                    .inner_margin(egui::Margin {
+                        left: 16,
+                        right: 16,
+                        top: 0,
+                        bottom: 0,
+                    }),
             )
             .show(ui, |ui| self.ui_sidebar(ui));
 
@@ -506,11 +522,21 @@ impl CorridorApp {
                 .corner_radius(8.0)
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("↔").size(15.0).color(theme::ACCENT_TEXT).strong());
+                    ui.label(
+                        egui::RichText::new("↔")
+                            .size(15.0)
+                            .color(theme::ACCENT_TEXT)
+                            .strong(),
+                    );
                 });
             ui.add_space(10.0);
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new("Corridor").size(20.0).color(theme::TEXT).strong());
+                ui.label(
+                    egui::RichText::new("Corridor")
+                        .size(20.0)
+                        .color(theme::TEXT)
+                        .strong(),
+                );
                 ui.label(
                     egui::RichText::new("Strata ↔ DSH context corridor")
                         .size(theme::META)
@@ -556,7 +582,11 @@ impl CorridorApp {
                         widgets::pill(
                             ui,
                             if aligned { "ALIGNED" } else { "DRIFT" },
-                            if aligned { theme::OK } else { theme::DANGER_TEXT },
+                            if aligned {
+                                theme::OK
+                            } else {
+                                theme::DANGER_TEXT
+                            },
                         );
                         ui.add_space(6.0);
                         ui.label(
@@ -569,14 +599,19 @@ impl CorridorApp {
                             .color(theme::MUTED),
                         );
                         ui.label(
-                            egui::RichText::new(format!("checked {}", crate::ago(self.last_refresh)))
-                                .size(theme::META)
-                                .color(theme::FAINT),
+                            egui::RichText::new(format!(
+                                "checked {}",
+                                crate::ago(self.last_refresh)
+                            ))
+                            .size(theme::META)
+                            .color(theme::FAINT),
                         );
                     }
                     None => {
                         ui.label(
-                            egui::RichText::new("no data yet").size(theme::META).color(theme::FAINT),
+                            egui::RichText::new("no data yet")
+                                .size(theme::META)
+                                .color(theme::FAINT),
                         );
                     }
                 }
@@ -608,7 +643,8 @@ impl CorridorApp {
                 .size(theme::HINT)
                 .color(theme::MUTED),
             );
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+            let (rect, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
             child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.busy() {

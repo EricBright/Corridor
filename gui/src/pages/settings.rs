@@ -119,10 +119,20 @@ fn setting_control_row(
 ) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
-            ui.label(egui::RichText::new(title).size(theme::BODY).color(theme::TEXT).strong());
-            ui.label(egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED));
+            ui.label(
+                egui::RichText::new(title)
+                    .size(theme::BODY)
+                    .color(theme::TEXT)
+                    .strong(),
+            );
+            ui.label(
+                egui::RichText::new(hint)
+                    .size(theme::HINT)
+                    .color(theme::MUTED),
+            );
         });
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
         // Paint the control into a bounded child ui so it can't swallow the
         // remaining height the way an unbounded Align::Center child does, and
         // keep it right-aligned as the mockups show.
@@ -138,8 +148,13 @@ fn setting_control_row(
 
 fn about_row(ui: &mut egui::Ui, title: &str, value: &str) {
     ui.horizontal_top(|ui| {
-        ui.label(egui::RichText::new(title).size(theme::HINT).color(theme::MUTED));
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+        ui.label(
+            egui::RichText::new(title)
+                .size(theme::HINT)
+                .color(theme::MUTED),
+        );
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
         ui.painter().text(
             egui::pos2(rect.right() - 4.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
