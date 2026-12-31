@@ -1,6 +1,6 @@
 # AGENTS.md — guidance for coding agents in this repo
 
-Read [README.md](README.md) first (documentation index), then [PROGRESS.md](PROGRESS.md) for the current state and the exact resume procedure. The domain lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (layer model, gates, phase plan) and [docs/DECISIONS.md](docs/DECISIONS.md) (decisions D1–D7 and dead ends — do not repeat them).
+Read [README.md](README.md) first (documentation index), then [PROGRESS.md](PROGRESS.md) for the current state and the exact resume procedure. The domain lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (layer model, gates, phase plan) and [docs/DECISIONS.md](docs/DECISIONS.md) (decisions D1–D9 and dead ends — do not repeat them). The working repository is SHA-256 object format with `origin` at `https://github.com/EricBright/Corridor` (`main`); push with `git push origin main` and the tags. Baseline captures under `baseline/` are local-only by decision (D8) — never commit them.
 
 ## Quality gates
 

@@ -15,4 +15,10 @@ corridor-gui-mockups/info.json
 # CiteWell convention ignores its dist/ the same way. The recipe lives in
 # docs/packaging.md; the icon asset it consumes is tracked at gui/icons/.
 dist/
+
+# Baseline captures are local-only (DECISIONS D8): Strata instance JSON carries
+# the gateway api_key and absolute personal paths, so nothing under baseline/
+# enters git. The captures live on disk for `revert --to pristine`; the snapshot
+# command's git step warns by design when it has nothing to add.
+baseline/
 corridor-gui-mockups/reference-images/

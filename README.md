@@ -2,10 +2,10 @@
 
 Switch the Strata ↔ DeepSeek Harness context-window corridor without hunting fragmented settings across two apps — and refuse to enter a corridor that can choke the engine.
 
-Run from a **normal terminal** (not inside a DSH session), so it may write to `~/.dsh` and `~/.strata`:
+Run from a **normal terminal** (not inside a DSH session), so it may write to `~/.dsh` and `~/.strata`; the commands below assume the repo root:
 
 ```bash
-bash Cherry_Backups/2nd_claw/strata-dsh-corridor/strata-dsh-corridor.sh status 256k-corridor
+bash strata-dsh-corridor.sh status 256k-corridor
 ```
 
 ## Why this exists
@@ -31,7 +31,7 @@ A profile that fails the gate is **refused, not written**. Relative quality of e
 | `status [profile] [--json]` | live verdict: engine wall (`:47831`), DSH believed window (session log), output cap, compaction ratio in the patch, KV mode + KV quality, engine warnings |
 | `apply <profile> [flags]` | write compaction policy + Strata instance context/KV, verify both sides |
 | `revert [--to tag]` | restore a baseline (default `pristine`, else shipped known-good) |
-| `snapshot [tag]` | capture current patch + instance files as a git-tagged baseline |
+| `snapshot [tag]` | capture current patch + instance files under `baseline/<tag>/`; the git step warns by design when `baseline/` is ignored (DECISIONS D8) |
 | `watch [seconds]` | tail session + engine logs for `request/context`, compaction, `#2090` |
 
 Flags for `apply`/`revert`: `--dry-run` (plan only), `--verify-only` (never write Strata files), `--skip-poll` (don't wait for the reload), `--i-know-risks` (unlock experimental profiles and FP16 KV at ≥256K).
@@ -64,7 +64,7 @@ Shipped profiles: `128k-stable`, `256k-corridor`, `512k-experimental`.
 
 ## Baselines and revert
 
-- `snapshot [tag]` copies the current patch + all instance JSONs into `baseline/<tag>/`, commits, and git-tags them.
+- `snapshot [tag]` copies the current patch + all instance JSONs into `baseline/<tag>/` and tries to commit + git-tag them. Since the publication scrub `baseline/` is gitignored — the Strata instance captures carry the gateway `api_key` and absolute personal paths (DECISIONS D8) — so the git step takes its existing warning path and the captures live on disk only, which is exactly where `revert` reads them from.
 - First `apply` auto-captures `pristine`.
 - `revert` restores `pristine` if captured, else the **shipped** known-good values (`shipped/known-good.env` + `shipped/compaction-block.yml`, verified healthy 2026-12-30). Instance files come back from the baseline when one exists; the Strata reload click applies either way.
 
@@ -90,7 +90,15 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | docs/INVARIANT.md | Domain expert | on-demand | asking why the gate exists | the 2026-12-29/30 failure + invariant arithmetic |
 | docs/RUNBOOK.md | Operator | on-demand | status says DRIFT, or the engine choked | recovery playbook |
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
-| docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D7 + dead ends |
+| docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D9 + dead ends |
 | docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
 | docs/packaging.md | Operator | on-demand | shipping a build to a real desktop | AppImage recipe: AppDir layout, `appimagetool`, the `dist/` triple (AppImage + `.sha256` + `.zsync`), verification |
 | gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI — eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |
+
+## Authorship
+
+Corridor is an AI-assisted project, and the assistance was entirely local: every line of code, documentation, gate configuration, and packaging recipe here was produced offline on the owner's machine by a local language model — Qwen4 35B A3B at GSQ-RCO Q4_K_S quantization, spelled `qwen4-35b-a3b-gsq-rco-q4_k_s` the way the facts layer records it — driving the DeepSeek Harness agent loop, with no cloud inference at any point in the project's life. The only network use the project ever made was the deliberately vetted dependency fetch recorded in [docs/DECISIONS.md](docs/DECISIONS.md) (D2). Eric Bright set the requirements, marked every visual defect with screenshots across eight rounds, reviewed each change before it landed, and tested each build on his real desktop; the decisions are his, and so is every pushback in the progress log. The model did the typing; the ownership is human.
+
+## License and reporting
+
+Corridor is distributed under the GNU Affero General Public License v3.0 — the license GitHub offered when the repository was created, adopted as-is on 2026-12-31; the full text is in [LICENSE](LICENSE). Bugs, questions, and feature ideas: [open an issue](https://github.com/EricBright/Corridor/issues).
