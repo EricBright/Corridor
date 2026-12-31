@@ -47,7 +47,25 @@ impl crate::CorridorApp {
                     "Auto-refresh interval",
                     "how often Status re-reads the live corridor",
                     |ui| {
-                        ui.add(egui::DragValue::new(&mut self.refresh_secs).range(2..=120).speed(1.0));
+                        // The same fixed-size treatment as the watch field:
+                        // the owner's eighth screenshot round measured the
+                        // button at 37 px for one digit and 46 for two, so
+                        // the field's width grew with the value — and the
+                        // "seconds" label beside it, flowing right-to-left
+                        // from the field's edge, moved with every digit. The
+                        // widest value in range, "120", measures about 55 px
+                        // including padding (the 248 px sidebar is the scale
+                        // reference), so a 64x36 floor covers every value
+                        // from 2 to 120: the field renders at the same size
+                        // for any digit count and in both click states, and
+                        // the label stays put. The height matches the watch
+                        // field's floor, so both spinners stand 36 px tall.
+                        ui.add(
+                            egui::DragValue::new(&mut self.refresh_secs)
+                                .range(2..=120)
+                                .speed(1.0)
+                                .min_size(egui::vec2(64.0, 36.0)),
+                        );
                         ui.label(egui::RichText::new("seconds").size(theme::BODY).color(theme::MUTED));
                     },
                 );
