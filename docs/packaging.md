@@ -81,7 +81,7 @@ EOF
 #    and that stray lands in the scratch; the shipped .zsync is the one our
 #    own zsyncmake emits, whose block size the regeneration check verifies.
 mkdir -p dist
-UPDINFO="zsync|https://github.com/EricBright/Corridor/releases/download/v${VERSION}/Corridor-x86_64.AppImage.zsync"
+UPDINFO="gh-releases-zsync|EricBright|Corridor|latest|Corridor-*x86_64.AppImage.zsync"
 OUT="$PWD/dist/Corridor-x86_64.AppImage"
 STAGE="$(dirname "$APPDIR")"
 (cd "$STAGE" && ARCH=x86_64 appimagetool -u "$UPDINFO" "$APPDIR" "$OUT")
@@ -121,9 +121,9 @@ The second is the key that is not there. The package should point back to its re
 
 ## The update pointer
 
-Gear Lever's default update source does not scan directories or guess repositories: it reads the `.upd_info` ELF section embedded in the AppImage, which the AppImage spec defines and `appimagetool -u` writes. A report against Gear Lever shows the check verbatim, a `readelf --string-dump=.upd_info` returning a `zsync|<url>` string, and a companion report ties a manager's missing default source to an image without the section. The recipe now embeds `zsync|` pointing at the `.zsync` hosted beside the release whose version the manifest names, derived exactly as `X-AppImage-Version` is.
+Gear Lever's default update source does not scan directories or guess repositories: it reads the `.upd_info` ELF section embedded in the AppImage, which the AppImage spec defines and `appimagetool -u` writes. The spec allows exactly one transport per image, and the recipe embeds the GitHub Releases transport: `gh-releases-zsync|EricBright|Corridor|latest|Corridor-*x86_64.AppImage.zsync`. The `latest` tag is the spec's special value for the newest GitHub Release, prereleases excluded, and the filename carries the spec's `*` wildcard, so a manager resolves the `.zsync` of whichever release is newest instead of a URL frozen at build time. CiteWell, the owner's published reference project, ships the same shape.
 
-Two limits are stated rather than discovered. The pointer names one release: a build embeds the URL of the release it ships in, so an installed copy never learns about a later release through the embedded path, because GitHub release assets are immutable per tag and the pointer is not a moving target. Managers that map a GitHub repository can still offer updates for repos they know; this repository is new enough that mapping is not guaranteed. And the pointer is a plain unsigned URL: the image is unsigned, as the release notes say, and the `.zsync` block hashes are the integrity story.
+The first bundle of this project shipped a `zsync|` URL pinned to one release, and that was the wrong transport: the spec's own note on the zsync transport says its URL must not change from version to version, and a URL pinned at build time changes with every release. What remains true is stated rather than discovered. The transport assumes GitHub Releases for hosting, which is where this project publishes, image and `.zsync` alike. The pointer is unsigned, like the image itself; the `.zsync` block hashes are the integrity story. And the transport is a manager-facing convention: Gear Lever parses it and fills its Github source from it, while a bare zsync client has nothing to read until a manager resolves the URL.
 
 ## Verify
 
@@ -172,10 +172,10 @@ The validator must stay silent and the `grep` must show `X-AppImage-Version` wit
 The update information travels inside the image, so read it back the way a manager does:
 
 ```bash
-readelf --string-dump=.upd_info --wide dist/Corridor-x86_64.AppImage | grep -o 'zsync|.*'
+readelf --string-dump=.upd_info --wide dist/Corridor-x86_64.AppImage | grep -oE '(gh-releases-zsync|zsync)\|.*'
 ```
 
-The string must name the hosted `.zsync` of the release the manifest version names.
+The string must be the GitHub Releases transport: username `EricBright`, repository `Corridor`, tag `latest`, and a filename pattern matching the shipped `.zsync`.
 
 Why not run the `zsync` client as the check? Because it is a downloader, not
 an offline verifier. Its block hashes are validated against bytes it fetches,
