@@ -61,18 +61,26 @@ pub fn setting_row(
     value_color: Color32,
     mono: bool,
 ) {
+    // The right-hand value is painted into a bounded rect instead of a
+    // with_layout child: an unbounded Align::Center child swallows the whole
+    // remaining height and centres itself in it, which is what left the first
+    // desktop screenshots with floating controls and missing rows.
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.label(egui::RichText::new(title).size(theme::BODY).color(theme::TEXT).strong());
             ui.label(egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED));
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut rt = egui::RichText::new(value).size(theme::VALUE).color(value_color);
-            if mono {
-                rt = rt.monospace();
-            }
-            ui.label(rt);
-        });
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
+        ui.painter().text(
+            egui::pos2(rect.right() - 4.0, rect.center().y),
+            egui::Align2::RIGHT_CENTER,
+            value,
+            egui::FontId::new(
+                theme::VALUE,
+                if mono { egui::FontFamily::Monospace } else { egui::FontFamily::Proportional },
+            ),
+            value_color,
+        );
     });
     ui.add_space(8.0);
     rule(ui);
@@ -170,9 +178,14 @@ pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
                 ui.painter().circle_filled(rect.center(), 6.0, tint);
                 ui.add_space(10.0);
                 ui.label(egui::RichText::new(text).size(theme::BODY).color(tint).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(right).size(theme::META).color(theme::MUTED));
-                });
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+                ui.painter().text(
+                    egui::pos2(rect.right() - 4.0, rect.center().y),
+                    egui::Align2::RIGHT_CENTER,
+                    right,
+                    egui::FontId::new(theme::META, egui::FontFamily::Proportional),
+                    theme::MUTED,
+                );
             });
         });
 }

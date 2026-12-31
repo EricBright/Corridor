@@ -221,6 +221,9 @@ pub(crate) struct CorridorApp {
     pub(crate) recent: Vec<Recent>,
     pub(crate) last_action: String,
     pub(crate) raw_open: bool,
+    /// Bootstrap on the first frame: status and list are fetched once on
+    /// startup so every page has data before the owner presses a button.
+    bootstrapped: bool,
 }
 
 impl CorridorApp {
@@ -251,6 +254,7 @@ impl CorridorApp {
             auto_refresh: true,
             last_refresh: Instant::now(),
             refresh_secs: 5,
+            bootstrapped: false,
             raw_auto: false,
             cli_override: String::new(),
             last_label: String::new(),
@@ -419,6 +423,17 @@ impl eframe::App for CorridorApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_results();
 
+        // Bootstrap: the first frame fetches both status and list, so no
+        // page shows "nothing loaded" while the owner waits for the first
+        // auto-refresh tick. The desktop screenshots caught exactly this:
+        // the sidebar's live state arrived (status), but the Corridors page
+        // stayed empty because only `status` is on the auto-refresh path.
+        if !self.bootstrapped {
+            self.bootstrapped = true;
+            self.refresh_status();
+            self.refresh_list();
+        }
+
         // Auto-refresh on the configured interval while idle.
         if self.auto_refresh
             && !self.busy()
@@ -566,7 +581,9 @@ impl CorridorApp {
                 .size(theme::HINT)
                 .color(theme::MUTED),
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if self.busy() {
                     ui.spinner();
                     ui.label(

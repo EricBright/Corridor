@@ -38,7 +38,12 @@ impl crate::CorridorApp {
                                 egui::RichText::new(hint).size(theme::HINT).color(theme::MUTED),
                             );
                         });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Bounded child so the badge sits on this row instead
+                        // of swallowing the card's height; the real pill widget
+                        // keeps its blend/stroke styling.
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                        child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             widgets::pill(ui, badge, badge_color);
                         });
                     });

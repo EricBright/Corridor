@@ -100,7 +100,9 @@ impl crate::CorridorApp {
                             .color(theme::MUTED),
                         );
                     });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if !p.gate_ok {
                             widgets::pill(ui, "gate fails", theme::DANGER_TEXT);
                         }

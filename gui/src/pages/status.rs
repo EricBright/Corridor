@@ -17,7 +17,11 @@ impl crate::CorridorApp {
 
             // Page-level controls, right-aligned: the refresh knob and the
             // auto-refresh switch, both clearly switches rather than mysteries.
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Painted into a bounded child ui so the row can't swallow the
+            // rest of the page the way an unbounded Align::Center child does.
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if widgets::button(ui, "Refresh now", widgets::Btn::Secondary, !self.busy()).clicked() {
                     self.refresh_status();
                     self.refresh_list();
@@ -192,7 +196,9 @@ impl crate::CorridorApp {
     pub(crate) fn recent_commands_card(&mut self, ui: &mut egui::Ui) {
         ui.add_space(14.0);
         widgets::card(ui, "Recent commands", |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(
                         egui::Button::new(
@@ -221,9 +227,14 @@ impl crate::CorridorApp {
                     ui.painter().circle_filled(rect.center(), 4.0, tint);
                     ui.add_space(10.0);
                     ui.label(egui::RichText::new(&r.cmd).monospace().size(theme::HINT).color(theme::TEXT));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(egui::RichText::new(crate::ago(r.at)).size(theme::META).color(theme::FAINT));
-                    });
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+                    ui.painter().text(
+                        egui::pos2(rect.right() - 4.0, rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        &crate::ago(r.at),
+                        egui::FontId::new(theme::META, egui::FontFamily::Proportional),
+                        theme::FAINT,
+                    );
                 });
                 ui.add_space(4.0);
             }
