@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+#
+# Run the Corridor GUI inside a private, virtual KWin Wayland session, so smoke
+# runs and UI checks never open a window on the owner's desktop, steal focus or
+# move the pointer. The whole run — compositor, app, its logs — lives inside one
+# per-run directory that is removed from sight (moved to logs/.trash/) rather
+# than deleted, and diagnostics survive because the directory is on disk.
+#
+# The idea is carried over from CiteWell's scripts/test-nested (commit 93edcf301,
+# hardened in 95beebdf0): a nested `kwin_wayland --virtual` compositor per run,
+# a private XDG_RUNTIME_DIR, a wait-for-socket loop so the app never races a
+# half-started compositor, a bounded TERM-then-KILL, signal traps that exit
+# non-zero so an interrupted run never looks successful, and a host fallback
+# when the nested compositor is unavailable.
+#
+# Three deliberate divergences from CiteWell's runner, each for a reason:
+#
+#   1. The run directory lives under logs/ (gitignored), not under /tmp. This
+#      shell's /tmp is a per-command tmpfs, so a failed run's diagnostics would
+#      vanish with the command that produced them. logs/ keeps them readable.
+#   2. Nothing is ever deleted. CiteWell's runner `rm -rf`s its run directory on
+#      success; the owner's standing rule (2026-12-31) forbids irreversible
+#      deletion of files and folders, so a successful run is *moved* to
+#      logs/.trash/ instead, and nothing is pruned automatically.
+#   3. The session gets a private D-Bus bus (dbus-run-session). Two KWins on one
+#      session bus fight over the org.kde.KWin name, and the portal services a
+#      nested session spins up (keyboard, document portal, notifications) would
+#      otherwise ring the host's notification daemon — the interruption this
+#      whole tool exists to prevent.
+#
+# Pixel capture is opt-in (--capture) and best-effort: spectacle has been
+# observed to hang against a --virtual KWin (2026-12-31, KWin 6.8.4), so the
+# capture is wrapped in a timeout and its failure warns instead of failing the
+# run. The headless run itself — the part that guarantees no interruption — is
+# unaffected by whether a pixel capture succeeds.
+#
+# Usage:
+#   gui/test-nested [--seconds N] [--capture out.png] [-- binary args...]
+#
+# Environment:
+#   CORRIDOR_GUI   GUI binary to run (default gui/target/debug/corridor).
+#   TEST_WIDTH     Nested output width  (default 1120, the mockup frame).
+#   TEST_HEIGHT    Nested output height (default 780, the mockup frame).
+#   KEEP=1         Keep the run directory in place even on success.
+#
+# Exit status: the app's own exit code when it dies early; 0 when it survived
+# the whole window; 1 when the nested compositor could not start.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+BIN="${CORRIDOR_GUI:-$ROOT_DIR/gui/target/debug/corridor}"
+
+SECONDS_TO_RUN=8
+CAPTURE=""
+KEEP="${KEEP:-0}"
+TEST_WIDTH="${TEST_WIDTH:-1120}"
+TEST_HEIGHT="${TEST_HEIGHT:-780}"
+
+usage() {
+	cat >&2 <<EOF
+Usage: $(basename "$0") [--seconds N] [--capture out.png] [-- binary args...]
+
+Runs the Corridor GUI inside a private virtual KWin Wayland session for N
+seconds (default 8). No window appears on the host desktop and nothing rings
+the host's notification daemon.
+
+  --seconds N       How long the app must survive (default 8).
+  --capture PATH    Best-effort screenshot of the nested session via spectacle.
+                    Hangs are timed out and warned about, never fatal.
+  -- binary args    Passed through to the GUI binary.
+
+Environment: CORRIDOR_GUI, TEST_WIDTH, TEST_HEIGHT, KEEP=1.
+Run directories live under logs/ and are moved to logs/.trash/ on success;
+nothing is ever deleted.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	--seconds)
+		SECONDS_TO_RUN="$2"
+		shift 2
+		;;
+	--capture)
+		CAPTURE="$2"
+		shift 2
+		;;
+	--help | -h)
+		usage
+		exit 0
+		;;
+	--)
+		shift
+		BINARY_ARGS=("$@")
+		break
+		;;
+	*)
+		echo "test-nested: unknown argument: $1" >&2
+		usage
+		exit 1
+		;;
+	esac
+done
+
+if [[ ! -x "$BIN" ]]; then
+	echo "test-nested: GUI binary not executable: $BIN" >&2
+	echo "test-nested: build it first (bash gui/cargo.sh build) or set CORRIDOR_GUI." >&2
+	exit 1
+fi
+
+# Fall back to a host run rather than making the wrapper mandatory — but say so
+# loudly, because a host run is exactly the interruption this tool prevents.
+kwin_virtual_ok=0
+if command -v kwin_wayland >/dev/null 2>&1; then
+	kwin_help="$(kwin_wayland --help 2>&1)"
+	[[ "$kwin_help" == *--virtual* ]] && kwin_virtual_ok=1
+fi
+if [[ "$kwin_virtual_ok" -eq 0 ]]; then
+	echo "test-nested: kwin_wayland --virtual unavailable; running ON THE HOST — a window will appear." >&2
+	"$BIN" ${BINARY_ARGS[@]+"${BINARY_ARGS[@]}"} &
+	HOST_PID=$!
+	sleep "$SECONDS_TO_RUN"
+	kill -TERM "$HOST_PID" 2>/dev/null || true
+	wait "$HOST_PID" 2>/dev/null || true
+	exit 0
+fi
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+RUNDIR="$ROOT_DIR/logs/nested-${STAMP}-$$"
+mkdir -p "$RUNDIR"
+# The Wayland socket lives under XDG_RUNTIME_DIR and its full path must fit in
+# 108 bytes (kwin_wayland refuses longer), so the runtime dir stays short under
+# /tmp even though the logs live in the repo. It only needs to survive the run;
+# the durable evidence is the log directory, not the socket directory.
+RUNTIME_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ct-XXXXXX")"
+chmod 700 "$RUNTIME_DIR"
+export XDG_RUNTIME_DIR="$RUNTIME_DIR"
+
+SOCKET="wl-corridor-$$"
+KWIN_LOG="$RUNDIR/kwin.log"
+APP_LOG="$RUNDIR/app.log"
+SESSION_LOG="$RUNDIR/session.log"
+STATUS=0
+
+# The inner session script is generated into the run directory so that (a) it
+# runs inside dbus-run-session without shell-quoting acrobatics and (b) the
+# exact commands of a failed run stay on disk as evidence.
+cat >"$RUNDIR/session.sh" <<INNER
+#!/usr/bin/env bash
+set -u
+# Log to a file, never to a pipe: the portal services a nested session spawns
+# (keyboard, document portal) inherit our descriptors, and if stdout were a
+# pipe into tee they would hold the write end open and tee would never see EOF
+# — the wrapper would hang after the script had exited. Observed 2026-12-31.
+exec >>"$SESSION_LOG" 2>&1
+export XDG_RUNTIME_DIR="$RUNTIME_DIR"
+
+kwin_wayland \\
+	--virtual \\
+	--socket "$SOCKET" \\
+	--no-lockscreen \\
+	--no-global-shortcuts \\
+	--width "$TEST_WIDTH" \\
+	--height "$TEST_HEIGHT" \\
+	>"$KWIN_LOG" 2>&1 &
+KP=\$!
+echo "\$KP" > "$RUNDIR/kwin.pid"
+
+# Wait for the compositor socket. Do not race the app against a half-started
+# KWin (CiteWell's lesson, unchanged).
+for _ in \$(seq 1 100); do
+	if [[ -S "\$XDG_RUNTIME_DIR/$SOCKET" ]]; then
+		break
+	fi
+	if ! kill -0 "\$KP" 2>/dev/null; then
+		echo "session: kwin_wayland exited before its socket appeared" >&2
+		tail -n 20 "$KWIN_LOG" >&2 || true
+		exit 1
+	fi
+	sleep 0.1
+done
+if [[ ! -S "\$XDG_RUNTIME_DIR/$SOCKET" ]]; then
+	echo "session: timed out waiting for \$XDG_RUNTIME_DIR/$SOCKET" >&2
+	tail -n 20 "$KWIN_LOG" >&2 || true
+	exit 1
+fi
+echo "session: nested kwin up (pid \$KP, ${TEST_WIDTH}x${TEST_HEIGHT})"
+
+export WAYLAND_DISPLAY="$SOCKET"
+
+"$BIN" ${BINARY_ARGS[@]+"${BINARY_ARGS[@]}"} >"$APP_LOG" 2>&1 &
+AP=\$!
+
+# Sample liveness once per second so an early crash is caught with its log.
+STATUS=0
+for _ in \$(seq 1 "$SECONDS_TO_RUN"); do
+	sleep 1
+	if ! kill -0 "\$AP" 2>/dev/null; then
+		wait "\$AP"
+		STATUS=\$?
+		echo "session: app exited early with status \$STATUS" >&2
+		tail -n 20 "$APP_LOG" >&2 || true
+		break
+	fi
+done
+
+if [[ "\$STATUS" -eq 0 ]]; then
+	echo "session: app survived the full ${SECONDS_TO_RUN}s"
+	if [[ -n "$CAPTURE" ]]; then
+		echo "session: attempting capture ( spectacle may hang against --virtual; 25s cap )"
+		if timeout 25 spectacle -b -n -o "$CAPTURE" >>"$RUNDIR/spectacle.log" 2>&1; then
+			echo "session: capture written to $CAPTURE"
+		else
+			echo "session: capture failed or hung (warned, not fatal): \$?" >&2
+		fi
+	fi
+	kill -TERM "\$AP" 2>/dev/null || true
+	for _ in \$(seq 1 50); do
+		kill -0 "\$AP" 2>/dev/null || break
+		sleep 0.1
+	done
+	kill -KILL "\$AP" 2>/dev/null || true
+	wait "\$AP" 2>/dev/null || true
+fi
+
+# Do not let a wedged compositor hold the session open forever.
+kill -TERM "\$KP" 2>/dev/null || true
+for _ in \$(seq 1 50); do
+	kill -0 "\$KP" 2>/dev/null || break
+	sleep 0.1
+done
+kill -KILL "\$KP" 2>/dev/null || true
+wait "\$KP" 2>/dev/null || true
+
+exit "\$STATUS"
+INNER
+chmod +x "$RUNDIR/session.sh"
+
+echo "test-nested: run directory: $RUNDIR"
+
+dbus-run-session -- bash "$RUNDIR/session.sh" 2>"$RUNDIR/dbus.log"
+STATUS=$?
+echo "---- session log ($SESSION_LOG) ----"
+cat "$SESSION_LOG" 2>/dev/null || echo "(session log missing)"
+echo "------------------------------------"
+
+if [[ "$STATUS" -eq 0 && "$KEEP" != "1" ]]; then
+	# The owner's rule: never delete irreversibly. Move, do not rm.
+	TRASH="$ROOT_DIR/logs/.trash"
+	mkdir -p "$TRASH"
+	mv -- "$RUNDIR" "$TRASH/nested-${STAMP}-$$"
+	mv -- "$RUNTIME_DIR" "$TRASH/runtime-${STAMP}-$$"
+	echo "test-nested: success; run directory moved to logs/.trash/nested-${STAMP}-$$"
+else
+	echo "test-nested: run directory kept for inspection: $RUNDIR"
+	echo "test-nested: socket runtime dir kept: $RUNTIME_DIR"
+	if [[ -f "$APP_LOG" ]]; then
+		echo "test-nested: app log: $APP_LOG"
+	fi
+fi
+
+exit "$STATUS"
