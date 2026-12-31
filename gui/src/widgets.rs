@@ -175,6 +175,50 @@ pub fn nav(ui: &mut egui::Ui, label: &str, selected: bool, badge: Option<&str>) 
     resp.clicked()
 }
 
+/// A radio row: a drawn circle that lights when selected, with the label
+/// beside it. egui's RadioButton draws its circle in the dark theme's
+/// noninteractive tone, which on a dark card is nearly invisible — the owner
+/// marked the revert-to radios 2026-12-31. This draws its own ring in a tone
+/// that reads against the card, fills it when selected, and takes the click on
+/// the whole row so the target is never the tiny circle.
+pub fn radio_row(ui: &mut egui::Ui, selected: bool, text: &str) -> bool {
+    let frame = egui::Frame::default()
+        .fill(if selected {
+            blend(theme::ACCENT, theme::SURFACE2, 0.12)
+        } else {
+            Color32::TRANSPARENT
+        })
+        .stroke(egui::Stroke::new(
+            if selected { 1.5 } else { 1.0 },
+            if selected { theme::ACCENT } else { theme::LINE },
+        ))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin { left: 12, right: 12, top: 9, bottom: 9 });
+    let ir = frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (circle_rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+            if selected {
+                ui.painter().circle_filled(circle_rect.center(), 9.0, theme::ACCENT);
+                ui.painter().circle_filled(circle_rect.center(), 3.5, theme::ACCENT_TEXT);
+            } else {
+                ui.painter().circle(
+                    circle_rect.center(),
+                    8.0,
+                    Color32::TRANSPARENT,
+                    egui::Stroke::new(1.5, theme::MUTED),
+                );
+            }
+            ui.add_space(10.0);
+            ui.add(egui::Label::new(egui::RichText::new(text).size(theme::HINT).color(theme::TEXT)));
+        });
+    });
+    let resp = ui.interact(ir.response.rect, ui.make_persistent_id(("radio_row", text)), egui::Sense::click());
+    if resp.clicked() {
+        return true;
+    }
+    false
+}
+
 /// The experimental-risk acknowledgement: a bordered row with a drawn box.
 /// The owner marked it 2026-12-31 — "checkbox almost invisible" — and they
 /// were right: egui draws its checkbox square in the dark theme's

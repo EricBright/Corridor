@@ -15,10 +15,22 @@ impl crate::CorridorApp {
                 "After you change anything: tails the session and engine logs for request, compaction and #2090 events. Read-only.",
             );
 
+            // One widget, one baseline: the words live inside the DragValue as
+            // prefix and suffix atoms instead of as sibling labels. The owner
+            // marked the old row 2026-12-31 — "text baseline for the two words
+            // are higher than the rest of the line" — because the labels and
+            // the DragValue box have different heights and the row centers
+            // them, so the text sat high in the taller box. Folding the words
+            // in gives the whole control a single text run on a single
+            // baseline, which is also how the mockup's control reads.
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("watch for").size(theme::BODY).color(theme::MUTED));
-                ui.add(egui::DragValue::new(&mut self.watch_secs).range(5..=600).speed(5.0));
-                ui.label(egui::RichText::new("seconds").size(theme::BODY).color(theme::MUTED));
+                ui.add(
+                    egui::DragValue::new(&mut self.watch_secs)
+                        .range(5..=600)
+                        .speed(5.0)
+                        .prefix("watch for ")
+                        .suffix(" seconds"),
+                );
                 ui.add_space(10.0);
                 if widgets::button(ui, "Start watching", widgets::Btn::Secondary, !self.busy()).clicked() {
                     self.watch_out.clear();

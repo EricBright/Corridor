@@ -149,4 +149,11 @@ fn apply_styles(style: &mut Style) {
     style.spacing.window_margin = egui::Margin { left: 14, right: 14, top: 10, bottom: 10 };
     style.spacing.button_padding = egui::vec2(14.0, 7.0);
     style.spacing.icon_spacing = 6.0;
+    // Solid scrollbars that reserve a gutter instead of floating over the
+    // content. egui's default is a floating bar drawn on top of whatever is
+    // under it, which the owner marked on 2026-12-31: "scrollbar overlaps the
+    // app's elements" — the bar sat over the Refresh button and the card
+    // borders. With floating off, the bar allocates its own space and the
+    // content shrinks to make room, so nothing is ever covered.
+    style.spacing.scroll.floating = false;
 }

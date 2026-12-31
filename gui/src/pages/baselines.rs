@@ -63,10 +63,7 @@ impl crate::CorridorApp {
                     ui.vertical(|ui| {
                         for t in self.baseline_tags.clone() {
                             let selected = self.revert_target == t;
-                            if ui
-                                .add(egui::RadioButton::new(selected, short_tag(&t)))
-                                .clicked()
-                            {
+                            if widgets::radio_row(ui, selected, &short_tag(&t)) {
                                 self.revert_target = t.clone();
                             }
                             ui.add_space(4.0);
