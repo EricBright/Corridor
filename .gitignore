@@ -10,4 +10,9 @@ logs/
 corridor-gui-mockups/*.png
 corridor-gui-mockups/smoke.log
 corridor-gui-mockups/info.json
+
+# Packaging artifacts are rebuilt from the tree, never carried in git — the
+# CiteWell convention ignores its dist/ the same way. The recipe lives in
+# docs/packaging.md; the icon asset it consumes is tracked at gui/icons/.
+dist/
 corridor-gui-mockups/reference-images/

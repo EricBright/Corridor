@@ -1,0 +1,150 @@
+# Packaging: Linux AppImage only
+
+Corridor ships as a **Linux x86_64 AppImage** in the CiteWell convention: the
+artifact set is `dist/Corridor-x86_64.AppImage`, its `.sha256`, and its
+`.zsync`. Windows and macOS are not built and not supported.
+
+The `.zsync` is not decoration: it is the differential-update metadata that
+lets a future updater fetch only the changed blocks of a new build instead of
+the whole image, and the owner asked for it by name on 2026-12-31. It costs
+nothing to produce and is worthless to skip once anyone hosts the bundle.
+
+## Prerequisites
+
+| Tool | Why | Where it comes from |
+|---|---|---|
+| `appimagetool` | squashfs payload plus the runtime stub — the AppImage format itself | `/usr/local/bin`, installed |
+| `mksquashfs` | the payload `appimagetool` packs | `/usr/bin`, installed |
+| `zsyncmake` | emits the `.zsync` metadata | linuxbrew, installed |
+| `zsync` | the client side an updater runs against a hosted copy | linuxbrew, installed |
+| Rust toolchain | builds `gui/target/release/corridor`, the payload | `gui/cargo.sh`, shared cargo-home |
+
+Nothing downloads: every tool above is already on this machine, which is the
+D2 supply-chain rule applied to packaging as well as to dependencies. A
+machine missing one of them should install it deliberately, not have this
+recipe fetch it.
+
+## The recipe
+
+Stage the AppDir outside the repo tree, package it, then write the two side
+files from inside `dist/` so their recorded filenames match the image name.
+
+```bash
+# 1. Stage. Scratch lives in a fresh temp dir, never under build/ or the repo:
+#    CiteWell's packaging once grew to 532 MB by copying a previous AppDir
+#    from inside its own build tree into the application.
+APPDIR="$(mktemp -d)/AppDir"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+
+# 2. The payload: the release binary, built from the committed tree.
+bash gui/cargo.sh build --release
+cp gui/target/release/corridor "$APPDIR/usr/bin/corridor"
+
+# 3. Desktop integration, from the tracked icon asset.
+cp gui/icons/corridor.png "$APPDIR/corridor.png"
+cp gui/icons/corridor.png "$APPDIR/.DirIcon"
+cp gui/icons/corridor.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/corridor.png"
+
+# 4. The launcher. A shell script that execs, not spawns, so signals and the
+#    process group behave as a direct launch would — the property CiteWell's
+#    Rust launcher exists for, obtained here without an extra build step.
+cat > "$APPDIR/AppRun" <<'EOF'
+#!/usr/bin/env bash
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/corridor" "$@"
+EOF
+chmod +x "$APPDIR/AppRun"
+
+# 5. The desktop entry.
+cat > "$APPDIR/corridor.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Corridor
+Comment=Strata and DSH context corridor — status, corridors, baselines, watch
+Exec=corridor
+Icon=corridor
+Terminal=false
+Categories=Utility;
+EOF
+
+# 6. Package, then the two side files, from inside dist/.
+mkdir -p dist
+ARCH=x86_64 appimagetool "$APPDIR" "dist/Corridor-x86_64.AppImage"
+(cd dist && sha256sum Corridor-x86_64.AppImage > Corridor-x86_64.AppImage.sha256)
+(cd dist && zsyncmake Corridor-x86_64.AppImage)
+```
+
+`appimagetool` reads the desktop entry's `Name` for the bundle's internal
+name; the filename is set by the argument, so the CiteWell-shaped
+`Corridor-x86_64.AppImage` holds either way.
+
+## What goes inside
+
+| Path | Content |
+|---|---|
+| `AppRun` | the shell launcher; execs the bundled binary |
+| `corridor.desktop` | desktop entry |
+| `corridor.png`, `.DirIcon` | icon at the bundle root and the dir icon link |
+| `usr/bin/corridor` | the release binary — about 21 MB stripped |
+| `usr/share/icons/hicolor/256x256/apps/corridor.png` | icon-theme entry |
+
+The binary links against the **system** graphics stack — Vulkan, Wayland,
+X11 — and the bundle does not carry those libraries. That is a deliberate
+trade: bundling the GPU stack would add tens of megabytes and a second source
+of driver-version skew on a machine that already has working drivers. The
+consequence is honest and should be stated rather than discovered: the bundle
+runs on a machine with the same graphics stack this one has, and a machine
+without it will fail at launch, not at install.
+
+## Verify
+
+The run-level check is the nested session pointed at the bundle rather than
+at the bare binary — the same harness, a different payload:
+
+```bash
+CORRIDOR_GUI=dist/Corridor-x86_64.AppImage bash gui/test-nested --seconds 5
+```
+
+Expect `app survived the full 5s`. This proves the bundle extracts and runs;
+it does not prove pixels, which remain the owner's eyes or the open capture
+route.
+
+For the side files, verify rather than assume:
+
+```bash
+(cd dist && sha256sum -c Corridor-x86_64.AppImage.sha256)
+
+# The .zsync carries block hashes of the exact image it was made from, so the
+# local check is regeneration: copy the image with its mtime preserved (the
+# metadata embeds the file's MTime, so a fresh copy would never match), run
+# zsyncmake again, and compare byte for byte.
+T=$(mktemp -d) && cp -p dist/Corridor-x86_64.AppImage "$T"/ \
+  && (cd "$T" && zsyncmake Corridor-x86_64.AppImage >/dev/null 2>&1) \
+  && cmp "$T/Corridor-x86_64.AppImage.zsync" dist/Corridor-x86_64.AppImage.zsync \
+  && echo "zsync metadata matches the image"
+```
+
+The `sha256sum -c` must say OK and the `cmp` must be silent with the echo
+after it; a mismatch means one file of the triple was rebuilt without the
+other, which is the failure mode this triple exists to prevent. Both checks
+were run on 2026-12-31 and both passed against the bundle above.
+
+Why not run the `zsync` client as the check? Because it is a downloader, not
+an offline verifier. Its block hashes are validated against bytes it fetches,
+and a `.zsync` made without `-u` records a relative URL that has no referer
+until something hosts the directory: run offline it reads the local seed to
+100% — every block hash matching — and then fails resolving where to fetch
+the rest, a confusing failure that proves nothing about the triple. Measured
+2026-12-31; the first draft of this section documented exactly that broken
+command, and this paragraph is the correction. The client earns its keep at
+publish time, when an updater points it at a hosted copy; the recipe's
+`zsyncmake` call records the relative URL that contract expects, and whoever
+hosts the bundle keeps the image and its `.zsync` in the same public
+directory — the whole meaning of that relative URL.
+
+## Lifecycle
+
+`dist/` is gitignored, like CiteWell's: artifacts are rebuilt from the tree,
+never carried in git. The recipe is this file and the tracked icon asset;
+rebuilding after any GUI change is steps 2 and 6 above, since the payload is
+the only thing that moves.

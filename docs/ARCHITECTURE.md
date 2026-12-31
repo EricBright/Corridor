@@ -100,11 +100,11 @@ The skin decision is deferred to Phase D and is the **only** place the choice ma
 | Logic | bash | lint | `shellcheck` | ✅ installed 2026-12-30 (0.12.0, brew via `ujust bazzite-cli`); 6 real findings fixed (f7ca378) — all three scripts lint-clean; gated via `gates.toml` with a shellcheck adapter (added to the lint-skill) and a floor of zero per code |
 | Logic | bash | tests | `test-corridor.sh` (fake tree) | ✅ 106 assertions (B.0-strengthened; 11/11 mutants killed; config-layer + classification + contract key-set tests); frozen by the gate protocol |
 | Logic | bash | contract | JSON schema assertions in suite (§13 key sets) | ✅ additive-only, machine-checked |
-| GUI | Rust | format | `cargo fmt --check` | ✅ via rustup |
-| GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ clippy present (rustup) |
-| GUI | Rust | tests | `cargo test` | — (GUI tests pending) |
+| GUI | Rust | format | `cargo fmt --check` | ✅ wired as `gui-fmt` in `gates.toml` (`10b967e`, 2026-12-31) |
+| GUI | Rust | lint | `cargo clippy -- -D warnings` | ✅ wired as `gui-clippy` with the clippy adapter, floor zero per finding code (`10b967e`) |
+| GUI | Rust | tests | `cargo test` | ✅ wired as `gui-test` (full tier); zero GUI tests yet — the harness compiles, so the first test written is gate-bound |
 | GUI | Rust | deps | vetting protocol (D2) + `cargo vet`/`cargo audit` | ✅ D2 protocol executed 2026-12-30 (fetch → on-disk audit → owner approval); sources in a shared cargo-home, not vendored |
-| GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | — (planned; the GUI built in Phase D, this lint not yet wired) |
+| GUI | Rust | facade rule | "no facts in UI" lint: grep GUI source for known constants (262144, 0.75, 47831, 196608…) → fail if any appear | ✅ wired as `gui-facade` (`10b967e`); the script is `gui/facade-lint.sh`, shellchecked by the lint gate |
 | Any | — | falsifiability | mutation/sabotage audit (§8) | ✅ B.0 done 2026-12-30 — [FALSIFIABILITY.md](FALSIFIABILITY.md) |
 
 `oxlint` (installed, v1.100.0) is a JavaScript/TypeScript linter. This project has no JS/TS, so it does not apply here — confirmed fine by the user (C1). It remains the right tool for JS projects such as CiteWell (which is XULRunner/JS-based and does contain JS + eslint configs).
@@ -141,8 +141,8 @@ Verdicts are recorded **in this project's docs**, never in the skill.
 | **B.0** | Falsifiability audit of the bash suite (§8) — ✅ done 2026-12-30 | Verdicts recorded ([FALSIFIABILITY.md](FALSIFIABILITY.md)); 11/11 survivors killed by the 88-assertion suite; nothing deleted | No |
 | **B** | Extract model + environment knowledge into `facts/*.env`; CLI reads them; JSON output byte-identical (golden-output diff) — ✅ done 2026-12-30 (commit `2fd3e57`): three-layer config live, `list --json` byte-identical, `#2090` classification added as `engine_warning_classes`, suite 102/102 | Suite green + identical JSON + docs updated | No |
 | **C** | Contract discipline: additive-only rule codified; `gates.toml` + receipt discipline — ✅ done 2026-12-30: gates.toml + floor adopted (lint-skill runner; shellcheck adapter added to the skill + bash pack), suite §13 key-set assertions (106/106), AGENTS.md, first receipts verified; JSON `watch` deferred to Phase D with reason (design against the GUI's real needs; additive-only makes it safe later) | Rules in doc + tests | No |
-| **D** | GUI adapter (skin decision here): eframe under vetting protocol — ✅ done 2026-12-30 (commit `e894ffb`): 0.32→0.37 port, D2 vetting executed (fetch → audit → owner approval), built against a shared cargo-home via `gui/cargo.sh`; "no facts in UI" lint + clippy/fmt gates not yet wired | Receipt green; desktop smoke test + GUI gates still open | **Yes** |
-| **E** | Archive v2 (session-archive ritual) | Tagged snapshot | No |
+| **D** | GUI adapter (skin decision here): eframe under vetting protocol — ✅ done 2026-12-30 (commit `e894ffb`): 0.32→0.37 port, D2 vetting executed (fetch → audit → owner approval), built against a shared cargo-home via `gui/cargo.sh`; "no facts in UI" lint + clippy/fmt gates wired 2026-12-31 (`10b967e`) | Receipt green; desktop rounds + GUI gates done (`10b967e`, 2026-12-31) | **Yes** |
+| **E** | Archive v2 (session-archive ritual) + packaging — ✅ done 2026-12-31: gates adopted (`10b967e`), docs reconciled, AppImage triple built and verified per [packaging.md](packaging.md); tag `v2` lands on the closing commit | Tagged snapshot | No |
 
 Phases A–C are useful under any skin, including CLI-only. Phase D can be deferred or skipped forever without leaving debt. Nothing downloads or compiles before the D2 vetting approval.
 

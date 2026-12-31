@@ -4,7 +4,7 @@ Read [README.md](README.md) first (documentation index), then [PROGRESS.md](PROG
 
 ## Quality gates
 
-Run the gates in `gates.toml`, cheapest first: lint → test. Both take seconds here, so the fast tier is the edit gate; before handing the branch back, the full chain must pass on the final tree and `gate.py verify` must exit 0.
+Run the gates in `gates.toml`, cheapest first: the bash lint, the GUI format/clippy/facade lints, then the bash suite. The fast tier takes seconds while warm, so it is the edit gate; the full tier adds the GUI build and test. Before handing the branch back, the full chain must pass on the final tree and `gate.py verify` must exit 0.
 
 - Do not edit `gates.toml` or `.gates/baseline.json` to make a gate pass. A configuration change is a deliberate, visible act through `gate.py adopt` — and only with the owner's agreement.
 - Do not add suppression comments to make a lint gate pass. The runner's suppression scan does not cover bash (`# shellcheck disable` is invisible to it), so the protection is manual: a new shellcheck suppression needs the owner's explicit approval and a reason tag (ARCHITECTURE §7). False positives are better solved as a `gates.toml` config decision.

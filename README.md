@@ -92,4 +92,5 @@ Prose in this repo — Markdown paragraphs, code comments, and commit-message bo
 | docs/QUALITY.md | Domain expert | on-demand | choosing a profile | relative quality: window / KV / compaction axes |
 | docs/DECISIONS.md | Domain expert | on-demand | asking why this shape, or before repeating a dead end | decision records D1–D7 + dead ends |
 | docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
+| docs/packaging.md | Operator | on-demand | shipping a build to a real desktop | AppImage recipe: AppDir layout, `appimagetool`, the `dist/` triple (AppImage + `.sha256` + `.zsync`), verification |
 | gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI — eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |
