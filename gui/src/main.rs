@@ -6,6 +6,8 @@
 // Nothing here re-implements the gate arithmetic; the numbers shown come
 // verbatim from `list --json` / `status --json`.
 
+mod theme;
+
 use eframe::egui;
 use serde::Deserialize;
 use std::process::Command;
@@ -984,6 +986,9 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Corridor",
         native_options,
-        Box::new(|cc| Ok(Box::new(CorridorApp::new(cc)))),
+        Box::new(|cc| {
+            theme::install(&cc.egui_ctx);
+            Ok(Box::new(CorridorApp::new(cc)))
+        }),
     )
 }
