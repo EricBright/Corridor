@@ -55,29 +55,39 @@ impl crate::CorridorApp {
 
             ui.add_space(14.0);
             widgets::card(ui, "Revert to", |ui| {
-                for t in self.baseline_tags.clone() {
-                    let selected = self.revert_target == t;
-                    if ui
-                        .add(egui::RadioButton::new(selected, short_tag(&t)))
-                        .clicked()
-                    {
-                        self.revert_target = t.clone();
-                    }
-                    ui.add_space(4.0);
-                }
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let label = format!("Revert to {}…", short_tag(&self.revert_target));
-                    if widgets::button(ui, &label, widgets::Btn::Danger, !self.busy()).clicked() {
-                        self.confirm_revert = true;
-                    }
-                    ui.add_space(14.0);
-                    ui.label(
-                        egui::RichText::new("A confirmation dialog asks before anything is written.")
-                            .size(theme::META)
-                            .color(theme::FAINT),
-                    );
+                // Radios on the left, the danger button on the same band at
+                // the right, the confirmation note below spanning the card —
+                // the mockups' arrangement, where the button sits opposite the
+                // choices it acts on instead of under them.
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        for t in self.baseline_tags.clone() {
+                            let selected = self.revert_target == t;
+                            if ui
+                                .add(egui::RadioButton::new(selected, short_tag(&t)))
+                                .clicked()
+                            {
+                                self.revert_target = t.clone();
+                            }
+                            ui.add_space(4.0);
+                        }
+                    });
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                    child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = format!("Revert to {}…", short_tag(&self.revert_target));
+                        if widgets::button(ui, &label, widgets::Btn::Danger, !self.busy()).clicked() {
+                            self.confirm_revert = true;
+                        }
+                    });
                 });
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new("A confirmation dialog asks before anything is written.")
+                        .size(theme::META)
+                        .color(theme::FAINT),
+                );
             });
 
             ui.add_space(14.0);

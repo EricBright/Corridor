@@ -32,9 +32,20 @@ impl crate::CorridorApp {
                 );
             });
 
-            if !self.watch_out.is_empty() {
-                ui.add_space(14.0);
-                widgets::card(ui, "What happened", |ui| {
+            // The output card is always present: an empty page below the
+            // controls read as unfinished, and a named empty state ("no watch
+            // run yet") tells the novice where the result will land.
+            ui.add_space(14.0);
+            widgets::card(ui, "What happened", |ui| {
+                if self.watch_out.is_empty() {
+                    ui.label(
+                        egui::RichText::new(
+                            "No watch run yet. Start one above, send a message in DSH, and the log tail lands here.",
+                        )
+                        .size(theme::HINT)
+                        .color(theme::FAINT),
+                    );
+                } else {
                     egui::ScrollArea::vertical()
                         .max_height(320.0)
                         .show(ui, |ui| {
@@ -45,8 +56,8 @@ impl crate::CorridorApp {
                                 .wrap(),
                             );
                         });
-                });
-            }
+                }
+            });
         });
     }
 }

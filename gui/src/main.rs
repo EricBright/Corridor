@@ -592,9 +592,14 @@ impl CorridorApp {
                             .color(theme::MUTED),
                     );
                 } else {
-                    let cli = self.cli.as_deref().unwrap_or("CLI not found");
+                    // The basename, not the full path: the statusbar is a
+                    // one-line summary, and a 90-character path is noise.
+                    let tail = match self.cli.as_deref() {
+                        Some(c) => format!("CLI: {}", c.rsplit('/').next().unwrap_or(c)),
+                        None => "CLI not found".to_string(),
+                    };
                     ui.label(
-                        egui::RichText::new(format!("watch: idle · {cli}"))
+                        egui::RichText::new(format!("watch: idle · {tail}"))
                             .size(theme::META)
                             .color(theme::FAINT),
                     );

@@ -165,6 +165,29 @@ pub fn nav(ui: &mut egui::Ui, label: &str, selected: bool, badge: Option<&str>) 
     resp.clicked()
 }
 
+/// A pill-shaped on/off switch, the mockups' style. egui's checkbox reads as
+/// a form field; the mockups draw a switch, and a switch reads as a stable
+/// setting with two states — which is what auto-refresh is.
+pub fn toggle(ui: &mut egui::Ui, on: &mut bool) {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(44.0, 24.0), egui::Sense::click());
+    let track = if *on { theme::ACCENT } else { theme::SURFACE2 };
+    let stroke = if *on {
+        egui::Stroke::NONE
+    } else {
+        egui::Stroke::new(1.0, theme::LINE)
+    };
+    ui.painter().rect(rect, 12.0, track, stroke, egui::StrokeKind::Middle);
+    let knob_x = if *on { rect.right() - 12.0 } else { rect.left() + 12.0 };
+    ui.painter().circle_filled(
+        egui::pos2(knob_x, rect.center().y),
+        8.0,
+        if *on { theme::ACCENT_TEXT } else { theme::MUTED },
+    );
+    if response.clicked() {
+        *on = !*on;
+    }
+}
+
 /// The verdict banner at the top of Status: a tinted card with a status dot.
 pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
     egui::Frame::default()

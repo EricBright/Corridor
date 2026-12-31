@@ -9,25 +9,36 @@ use crate::{theme, widgets, Page};
 impl crate::CorridorApp {
     pub fn page_status(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            widgets::page_header(
-                ui,
-                "Status",
-                "Live health of the corridor — this page only reads; it never changes your settings.",
-            );
-
-            // Page-level controls, right-aligned: the refresh knob and the
-            // auto-refresh switch, both clearly switches rather than mysteries.
-            // Painted into a bounded child ui so the row can't swallow the
-            // rest of the page the way an unbounded Align::Center child does.
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::hover());
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-            child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::button(ui, "Refresh now", widgets::Btn::Secondary, !self.busy()).clicked() {
-                    self.refresh_status();
-                    self.refresh_list();
-                }
-                ui.add_space(14.0);
-                ui.checkbox(&mut self.auto_refresh, "auto-refresh");
+            // Title and its one-line statement on the left; the refresh knob
+            // and the auto-refresh switch on the same band at the right, as
+            // the mockups show. The controls used to sit on a row of their own
+            // below the title, which read as a second, control-only header.
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("Status").size(theme::PAGE_TITLE).color(theme::TEXT));
+                    ui.add_space(2.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Live health of the corridor — this page only reads; it never changes your settings.",
+                        )
+                        .size(theme::HINT)
+                        .color(theme::MUTED),
+                    );
+                });
+                // Bounded child so the row can't swallow the rest of the page
+                // the way an unbounded Align::Center child does.
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 34.0), egui::Sense::hover());
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::button(ui, "Refresh now", widgets::Btn::Secondary, !self.busy()).clicked() {
+                        self.refresh_status();
+                        self.refresh_list();
+                    }
+                    ui.add_space(14.0);
+                    widgets::toggle(ui, &mut self.auto_refresh);
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new("auto-refresh").size(theme::META).color(theme::MUTED));
+                });
             });
             ui.add_space(10.0);
 
