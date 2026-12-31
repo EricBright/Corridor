@@ -240,7 +240,12 @@ chmod +x "$RUNDIR/session.sh"
 
 echo "test-nested: run directory: $RUNDIR"
 
-dbus-run-session -- bash "$RUNDIR/session.sh" 2>"$RUNDIR/dbus.log"
+# The bus daemon inherits this wrapper's stdout, and a daemon outlives the
+# session script: if that stdout were the caller's pipe (e.g.
+# `gui/test-nested | grep`), the daemon holds the pipe open and the caller
+# hangs after the wrapper has exited. Observed 2026-12-31. So the bus gets
+# its own log too, and nothing outside this file inherits the wrapper's stdout.
+dbus-run-session -- bash "$RUNDIR/session.sh" >"$RUNDIR/dbus.log" 2>&1
 STATUS=$?
 echo "---- session log ($SESSION_LOG) ----"
 cat "$SESSION_LOG" 2>/dev/null || echo "(session log missing)"

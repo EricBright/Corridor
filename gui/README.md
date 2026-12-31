@@ -42,7 +42,11 @@ carried over from CiteWell's `scripts/test-nested` (commits `93edcf301` and
    ring the host's notification daemon — the interruption this tool exists to
    prevent. A second trap found the hard way: the inner script must log to a
    file, never to a pipe into `tee`, because those portal children inherit the
-   write end and hold it open after the script exits.
+   write end and hold it open after the script exits. The same inheritance
+   applies one level up — the private bus daemon inherits the wrapper's own
+   stdout and outlives the session script, so `gui/test-nested | grep` hung
+   exactly like the tee pipe did, until the bus got its own log and nothing
+   outside the wrapper inherits its stdout. Piping the wrapper is safe now.
 
 Usage: `gui/test-nested [--seconds N] [--capture out.png] [-- binary args...]`.
 The exit status is the app's own when it dies early, 0 when it survives the
