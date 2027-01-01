@@ -147,15 +147,21 @@ impl crate::CorridorApp {
                         // The hint carries the stored state, because an empty
                         // field beside a Save button invites a first-time paste
                         // even when a key is already saved, and the owner
-                        // flagged that affordance lie as a future defect.
+                        // flagged that affordance lie as a future defect. The
+                        // hint is a short phrase on purpose: egui's singleline
+                        // field clips hint text to the field rect and cannot
+                        // wrap, so a full sentence died at the edge (owner-
+                        // reported defect, 2027-01-01). The full sentence,
+                        // including replace-not-append, lives in the wrapping
+                        // status line below the row.
                         let field_hint = if self.api_key_present {
-                            "the key is already saved; paste a different one to replace it"
+                            "already saved; paste to replace"
                         } else {
                             "paste the key here"
                         };
                         let mut edit = egui::TextEdit::singleline(&mut self.api_key_buf)
                             .hint_text(field_hint)
-                            .desired_width(280.0);
+                            .desired_width(320.0);
                         if !self.api_key_show {
                             // egui's password mode: letters hidden and the
                             // field refuses copies, so what is being typed

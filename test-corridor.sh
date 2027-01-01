@@ -585,6 +585,109 @@ jchk "list --json contract keys all present (additive-only)" \
 jchk "list --json profile keys all present (additive-only; kv_quality lives here)" \
   "{'name','window','trigger','cap','margin_left','room','risk','quality','cadence','kv_quality','gate_ok'} <= set([p for p in d['profiles'] if p['name']=='256k-corridor'][0].keys())" "True"
 
+# ---------------------------------------------------------------- 14. capability misalignment check
+# Wave 1 of docs/plan-capability-check.md: the served leg binds by model id from
+# one payload parse; the declared leg reads the route YAML; the in-effect leg is
+# never claimed. The fixtures vary both legs independently, and the contract
+# keys below are additive-only per section 13's rule.
+cat > "$ROOT/patch-match" <<'EOF'
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      strata:
+        api: openai-completions
+        baseURL: http://127.0.0.1:47831/v1
+        models:
+          - id: qwen4-35b-a3b-gsq-rco-q4_k_s
+            name: qwen4-35b-a3b-gsq-rco-q4_k_s
+            contextWindow: 262144
+            input:
+              - text
+              - image
+EOF
+cat > "$ROOT/patch-narrow" <<'EOF'
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      strata:
+        api: openai-completions
+        baseURL: http://127.0.0.1:47831/v1
+        models:
+          - id: qwen4-35b-a3b-gsq-rco-q4_k_s
+            name: qwen4-35b-a3b-gsq-rco-q4_k_s
+            contextWindow: 262144
+            input:
+              - text
+# >>> strata-dsh-corridor:managed begin >>>
+thresholdRatio: 0.75
+# <<< strata-dsh-corridor:managed end <<<
+EOF
+cat > "$ROOT/patch-noentry" <<'EOF'
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      strata:
+        api: openai-completions
+        baseURL: http://127.0.0.1:47831/v1
+        models:
+          - id: qwen4-35b-a3b-gsq-rco-q4_k_s
+            name: qwen4-35b-a3b-gsq-rco-q4_k_s
+            contextWindow: 262144
+EOF
+cat > "$ROOT/payload-match" <<'EOF'
+{"object": "list", "data": [{"id": "qwen4-35b-a3b-gsq-rco-q4_k_s", "object": "model", "context_length": 262144, "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}, "meta": {"instanceId": "inst-1", "n_ctx": 262144}}]}
+EOF
+cat > "$ROOT/payload-text" <<'EOF'
+{"object": "list", "data": [{"id": "qwen4-35b-a3b-gsq-rco-q4_k_s", "object": "model", "context_length": 262144, "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}, "meta": {"instanceId": "inst-1", "n_ctx": 262144}}]}
+EOF
+cat > "$ROOT/payload-noarch" <<'EOF'
+{"object": "list", "data": [{"id": "qwen4-35b-a3b-gsq-rco-q4_k_s", "object": "model", "context_length": 262144, "meta": {"instanceId": "inst-1", "n_ctx": 262144}}]}
+EOF
+runj_env() { # runj_env <patch> <payload> <args...>: both legs overridden for one run
+  CORRIDOR_PATCH_FILE="$1" CORRIDOR_MODELS_JSON="$2" bash "$SCRIPT" "${@:3}" > "$OUT" 2>"$ROOT/err.txt"
+}
+runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor --json
+jchk "capability: match state"     "d['capability_state']"    "match"
+jchk "capability: match class"     "d['capability_class']"    "match"
+jchk "capability: match served"    "d['capability_served']"   "['text', 'image']"
+jchk "capability: match declared"  "d['capability_declared']" "['text', 'image']"
+jchk "capability: match no warnings" "len(d['capability_warnings'])" "0"
+# The narrow fixture carries a managed block matching the profile ratio and a
+# payload whose wall equals the believed window, so no other drift leg can
+# fire; rc 0 here proves the capability warning alone never drifts.
+runj_env "$ROOT/patch-narrow" "$ROOT/payload-match" status 256k-corridor --json
+rc14=$?
+jchk "capability: narrower state"    "d['capability_state']"                 "narrower"
+jchk "capability: narrower severity" "d['capability_warnings'][0]['severity']" "prominent"
+if (( rc14 == 0 )); then ok "capability: narrower does not drift"
+else bad "capability: narrower rc=$rc14 want=0"; fi
+runj_env "$ROOT/patch-match" "$ROOT/payload-text" status 256k-corridor --json
+jchk "capability: wider state"    "d['capability_state']"                    "wider"
+jchk "capability: wider severity" "d['capability_warnings'][0]['severity']"  "warning"
+runj_env "$ROOT/patch-noentry" "$ROOT/payload-match" status 256k-corridor --json
+jchk "capability: absent declaration is narrower via the plugin default" "d['capability_state']" "narrower"
+runj_env "$ROOT/patch-match" "$ROOT/payload-noarch" status 256k-corridor --json
+jchk "capability: silent engine is unverifiable" "d['capability_state']" "unverifiable"
+jchk "capability: silent engine class"           "d['capability_class']" "served-lacks-key"
+runj_env "$ROOT/dsh/profiles/web/cordis.patch.yml" "$ROOT/payload-match" status 256k-corridor --json
+jchk "capability: unbound route is unverifiable" "d['capability_state']" "unverifiable"
+jchk "capability: unbound class"                 "d['capability_class']" "declared-binding-failed"
+sed 's/"id": "qwen4-/"id": "f98dc23d-a975-4aa7-8536-baebdd8fbd08:qwen4-/' "$ROOT/payload-match" > "$ROOT/payload-prefixed"
+runj_env "$ROOT/patch-match" "$ROOT/payload-prefixed" status 256k-corridor --json
+jchk "capability: prefixed id binds the same" "d['capability_state']" "match"
+runj_env "$ROOT/patch-narrow" "$ROOT/payload-match" status 256k-corridor
+agrep "capability: narrower human line names the fix" "restart DSH" "$OUT"
+runj_env "$ROOT/patch-match" "$ROOT/payload-text" status 256k-corridor
+agrep "capability: wider human line points at the RUNBOOK" "RUNBOOK" "$OUT"
+runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor
+agrep "capability: standing in-effect row always present" "not logged by DSH" "$OUT"
+runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor --json
+jchk "capability: contract keys additive" \
+  "{'capability_state','capability_class','capability_served','capability_declared','capability_warnings','capability_in_effect'} <= set(d.keys())" "True"
+
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"
 (( fail == 0 )) || exit 1

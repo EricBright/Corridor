@@ -68,3 +68,34 @@ The repo is host-agnostic: `facts/*.env` ships generic defaults, and everything 
 It is sourced after the facts and before the `CORRIDOR_*` env vars, so precedence is: env (tests) > this file > facts. Hand-edit it like any env file — `KEY=value`, one per line, comments with `#`. Typical contents after moving an HDD or renaming a folder: `STRATA_INSTALL=/new/path`, maybe `DSH_HOME` or `MODELS_URL` if a port changed. The file is optional; an empty or absent file means "no overrides, facts apply as shipped". The CLI never creates or writes it (the GUI will, in Phase D) — hand-editing is a supported path. When in doubt which layer a value came from: the facts defaults are readable in `facts/environment.env`, and anything not there is yours.
 
 *For the full documentation index, see [README.md](../README.md).*
+
+## Model capability misalignment (wave 1, 2027-01-01)
+
+`status` compares what the engine reports about the loaded model's input
+modalities against what the DSH route on disk declares for that model, and
+prints the result as a labeled row beside the verdict. The comparison never
+changes the verdict or the exit code.
+
+- **match**: the route declares exactly what the engine reports.
+- **narrower**: the route declares fewer modalities than the engine reports,
+  including the case where the route declares nothing and the plugin default
+  (text-only) applies. Image attachments are refused by DSH before they send.
+  Fix: add the missing modality to the route `input:` list in
+  `~/.dsh/profiles/web/cordis.patch.yml`, then restart DSH. Restarting Cherry
+  Studio restarts DSH.
+- **wider**: the route declares a modality the engine does not report. DSH
+  accepts the attachment and the engine rejects it, and error cascades against
+  a rejecting engine are how the founding failure escalated (INVARIANT.md).
+  Fix: remove the modality from the route `input:` list, or accept the failure.
+- **unverifiable**: the comparison could not be made. The class names which
+  side is unknown and why: `served-unreachable`, `served-unparseable`,
+  `served-error-body`, `served-lacks-key` (the engine build predates the
+  modality report), `served-wrong-endpoint`, `declared-binding-failed` (no
+  route declares the engine's base URL), `declared-unparseable`,
+  `declared-default-unknown`. An unverifiable row is never green and never
+  pass.
+
+The in-effect leg is never claimed: DSH does not log the modality list it
+applied, so a route edit takes effect only at harness start. The standing row
+says so on every run. `status --show-binding` prints which route was bound to
+the engine and why.

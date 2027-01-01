@@ -37,19 +37,21 @@ FACTS_DIR="${CORRIDOR_FACTS_DIR:-$CORRIDOR_DIR/facts}"
 USER_OVERRIDES="${CORRIDOR_USER_OVERRIDES:-${XDG_CONFIG_HOME:-$HOME/.config}/strata-dsh-corridor/user-overrides.env}"
 
 # Layer 1: facts (repo-shipped defaults). Both files are required: the toolkit refuses rather than guessing when a fact is missing.
-for _ff in environment.env models.env; do
+for _ff in environment.env models.env dsh-defaults.env; do
   [[ -f "$FACTS_DIR/$_ff" ]] || c_die "facts/$_ff not found — the toolkit cannot run without its facts layer"
 done
 # shellcheck source=/dev/null
 source "$FACTS_DIR/environment.env"
 # shellcheck source=/dev/null
 source "$FACTS_DIR/models.env"
+# shellcheck source=/dev/null
+source "$FACTS_DIR/dsh-defaults.env"
 # Every variable the code consumes must be present after sourcing (overrides can only add or replace, never unset, so checking here covers the whole chain).
 for _v in MODELS_URL STRATA_INSTALL DSH_HOME STRATA_DATA ENGINE_LOG_PATTERN \
           SESSION_LOG_PATTERNS ENGINE_WARN_PATTERN WATCH_PATTERN STRATA_DROPDOWN_VALUES \
           SIGNATURE_2090_FATAL SIGNATURE_2090_INFO \
           KV_QUALITY_AUTOMATIC KV_QUALITY_INT8 KV_QUALITY_FP16 KV_QUALITY_FP8 \
-          KV_QUALITY_K8V4 KV_QUALITY_Q4; do
+          KV_QUALITY_K8V4 KV_QUALITY_Q4 DSH_DEFAULT_INPUT; do
   [[ -n "${!_v:-}" ]] || c_die "facts layer missing required variable: $_v"
 done
 unset _ff _v
@@ -334,10 +336,11 @@ cmd_list() {
 }
 
 cmd_status() { # cmd_status [profile] [--json]
-  local prof="" json=0 a
+  local prof="" json=0 show_binding=0 a
   for a in "$@"; do
     case "$a" in
       --json) json=1 ;;
+      --show-binding) show_binding=1 ;;
       *) prof="$a" ;;
     esac
   done
@@ -354,6 +357,79 @@ cmd_status() { # cmd_status [profile] [--json]
   maxtok=$(read_log_field 'request/header' maxTokens 2>/dev/null) || maxtok=""
   ratio_patch=$(awk -v b="$BLOCK_BEGIN" -v e="$BLOCK_END" '$0==b{inb=1;next} $0==e{inb=0} inb' "$PATCH_FILE" 2>/dev/null | grep -oE 'thresholdRatio: *[0-9.]+' | head -1 | grep -oE '[0-9.]+') || ratio_patch=""
   elog=$(discover_engine_log 2>/dev/null) || elog=""
+
+  # Capability block (docs/plan-capability-check.md, wave 1): the served leg is
+  # one parse of the payload already fetched, bound by model id; the declared
+  # leg is one awk read of the route YAML; the in-effect leg is never claimed.
+  # Nothing here changes the verdict or the exit code.
+  local cap_bound cap_class="" cap_sev="" cap_action="" cap_warn_json="[]"
+  local cap_served_json="[]" cap_declared_json="[]" cap_state
+  local -a cap_served_arr=() cap_declared_arr=() cap_default_arr=()
+  cap_bound="$(cap_bound_id)"
+  cap_served_parse "$cap_bound" "$mj"
+  cap_declared_parse "$(cap_norm_base "$MODELS_URL")" "$cap_bound"
+  if [[ -n "${DSH_DEFAULT_INPUT:-}" ]]; then read -ra cap_default_arr <<< "$DSH_DEFAULT_INPUT"; fi
+  case "$CAP_DECLARED_MODE" in
+    no-entry|no-list)
+      if (( ${#cap_default_arr[@]} > 0 )); then
+        cap_declared_arr=("${cap_default_arr[@]}")
+      else
+        cap_class="declared-default-unknown"
+      fi ;;
+    ok) read -ra cap_declared_arr <<< "$CAP_DECLARED_LIST" ;;
+    *) cap_class="declared-${CAP_DECLARED_MODE}" ;;
+  esac
+  if [[ -z "$cap_class" ]]; then
+    if [[ "$CAP_SERVED_MODE" != ok ]]; then
+      cap_class="served-${CAP_SERVED_MODE}"
+    else
+      local d s found cap_wider=0 cap_narrower=0
+      read -ra cap_served_arr <<< "$CAP_SERVED_LIST"
+      for d in ${cap_declared_arr[@]+"${cap_declared_arr[@]}"}; do
+        found=0
+        for s in ${cap_served_arr[@]+"${cap_served_arr[@]}"}; do [[ "$s" == "$d" ]] && found=1; done
+        (( found )) || cap_wider=1
+      done
+      for s in ${cap_served_arr[@]+"${cap_served_arr[@]}"}; do
+        found=0
+        for d in ${cap_declared_arr[@]+"${cap_declared_arr[@]}"}; do [[ "$d" == "$s" ]] && found=1; done
+        (( found )) || cap_narrower=1
+      done
+      if (( cap_wider )); then cap_class=wider
+      elif (( cap_narrower )); then cap_class=narrower
+      else cap_class=match; fi
+    fi
+  fi
+  cap_state="$cap_class"
+  case "$cap_class" in match|narrower|wider) ;; *) cap_state=unverifiable ;; esac
+  case "$cap_class" in
+    match) ;;
+    narrower)
+      cap_sev=prominent
+      cap_action="the route declares fewer modalities than the engine reports, so image attachments are refused by DSH before they send. Add the missing modality to the route input list in $PATCH_FILE, then restart DSH (restarting Cherry Studio restarts DSH)." ;;
+    wider)
+      cap_sev=warning
+      cap_action="the route declares a modality the engine does not report, so DSH accepts the attachment and the engine rejects it. Remove it from the route input list or accept the failure; see docs/RUNBOOK.md, capability section." ;;
+    *)
+      cap_sev=info
+      cap_action="the comparison could not be made (class $cap_class); --show-binding prints the binding reasoning." ;;
+  esac
+  if [[ "$cap_class" != match ]]; then
+    # The five fields travel over stdin, one per line, because a heredoc inside
+    # a command substitution is a bash parsing trap (unterminated-here-document
+    # warning, silently empty output). None of the fields can contain a newline.
+    cap_warn_json=$(printf '%s\n%s\n%s\n%s\n%s' "$cap_class" "$cap_sev" "${CAP_SERVED_LIST}" "${CAP_DECLARED_LIST:-}" "$cap_action" \
+      | python3 -c 'import sys, json
+a = sys.stdin.read().split("\n")
+print(json.dumps([{"class": a[0], "severity": a[1], "served": a[2].split() if a[2] else [],
+                   "declared": a[3].split() if a[3] else [],
+                   "action": a[4] if len(a) > 4 else ""}]))' 2>/dev/null) || cap_warn_json="[]"
+  fi
+  cap_served_json=$(printf '%s' "${CAP_SERVED_LIST}" | python3 -c 'import sys, json; print(json.dumps(sys.stdin.read().split()))' 2>/dev/null) || cap_served_json="[]"
+  cap_declared_json=$(printf '%s' "${CAP_DECLARED_LIST:-}" | python3 -c 'import sys, json; print(json.dumps(sys.stdin.read().split()))' 2>/dev/null) || cap_declared_json="[]"
+  if (( show_binding )); then
+    c_info "binding: base $(cap_norm_base "$MODELS_URL"), id $cap_bound; served mode $CAP_SERVED_MODE, declared mode $CAP_DECLARED_MODE"
+  fi
 
   if (( json )); then
     # gate_check runs exactly once here (silently); it sets TRIGGER/CAP/MARGIN_LEFT/ROOM.
@@ -409,10 +485,11 @@ cmd_status() { # cmd_status [profile] [--json]
     local reasons_json="[]" warnings_json="[]"
     reasons_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${drift_reasons[@]+"${drift_reasons[@]}"} 2>/dev/null) || reasons_json="[]"
     warnings_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${soft_warnings[@]+"${soft_warnings[@]}"} 2>/dev/null) || warnings_json="[]"
-    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s,"engine_warning_classes":%s}\n' \
+    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s,"engine_warning_classes":%s,"capability_state":"%s","capability_class":"%s","capability_served":%s,"capability_declared":%s,"capability_warnings":%s,"capability_in_effect":"not logged by DSH; route edits apply at harness start"}\n' \
       "${wall:-null}" "${believed:-null}" "${maxtok:-null}" "${ratio_patch:-null}" \
       "${mid:-}" "$kv_cur" "$(kv_quality_text "$kv_cur")" "$prof_json" \
-      "$verdict" "$reasons_json" "$warnings_json" "$warn_json" "$warn_classes"
+      "$verdict" "$reasons_json" "$warnings_json" "$warn_json" "$warn_classes" \
+      "$cap_state" "$cap_class" "$cap_served_json" "$cap_declared_json" "$cap_warn_json"
     if [[ "$verdict" == "DRIFT" ]]; then return 1; fi
     return 0
   fi
@@ -457,6 +534,19 @@ cmd_status() { # cmd_status [profile] [--json]
       fi
     fi
   fi
+  printf '\n  %smodel capabilities%s\n' "$C_DIM" "$C_RST"
+  printf '    engine reports: %s\n' "${CAP_SERVED_LIST:-${CAP_SERVED_MODE}}"
+  printf '    on disk:        %s\n' "${CAP_DECLARED_LIST:-${CAP_DECLARED_MODE}}"
+  printf '    in effect:      not logged by DSH; route edits apply at harness start\n'
+  case "$cap_class" in
+    match) c_ok "route declaration matches the engine report" ;;
+    # The prominent line prints to stdout, not through c_err: the capability
+    # state never sets the exit code, so it belongs with the status text (the
+    # suite contract reads stdout), and the red marker keeps it prominent.
+    narrower) printf '  %s✗%s %s\n' "$C_RED" "$C_RST" "$cap_action" ;;
+    wider) c_warn "$cap_action" ;;
+    *) printf '    %sunverifiable%s %s\n' "$C_DIM" "$C_RST" "$cap_action" ;;
+  esac
   c_hr
   if (( drift )); then printf '  verdict: %sDRIFT%s — see the lines above\n' "$C_RED" "$C_RST"; return 1; fi
   printf '  verdict: %sALIGNED%s\n' "$C_GRN" "$C_RST"
@@ -680,6 +770,7 @@ $(printf '%s' "${C_BLD}strata-dsh-corridor${C_RST}") — switch Strata↔DSH con
   $0 status [profile]         live 4-way verdict: engine wall, DSH believed window,
                                output cap, compaction ratio (+ engine warnings)
   $0 status [profile] --json  machine-readable verdict (GUI contract)
+  $0 status [profile] --show-binding  print which route bound to the engine and why
   $0 apply <profile> [flags]  write compaction policy + Strata instance context,
                                verify both sides
   $0 revert [--to tag]        restore baseline (default: pristine, else shipped)

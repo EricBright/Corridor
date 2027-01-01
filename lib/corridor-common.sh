@@ -98,3 +98,103 @@ cycle_estimate() {
     printf "%.0fK", (t - tail - 4096) / 1000
   }'
 }
+
+# --- capability helpers (wave 1 of docs/plan-capability-check.md) ----------
+# Three legs, never two claims: served (one parse of the engine payload already
+# fetched, bound by model id), on disk (one awk read of the route YAML), and in
+# effect (never claimed: DSH does not log the modality list it applied). The
+# python3 below stays inside D11's JSON-only scope; the route YAML is read with
+# awk, never python, because YAML is not JSON and D11 does not cover it.
+
+cap_norm_base() { # cap_norm_base <url> -> scheme://host:port with a trailing /v1 or /v1/models stripped
+  local u="$1"
+  u="${u%/}"
+  u="${u%/v1/models}"
+  u="${u%/v1}"
+  printf '%s' "$u"
+}
+
+cap_bound_id() { # the facts MODEL_ID after its UUID prefix; payload ids carry the prefix or not and normalize the same
+  local m="${MODEL_ID:-}"
+  printf '%s' "${m#*:}"
+}
+
+cap_served_parse() { # cap_served_parse <bound_id> <payload> -> sets CAP_SERVED_MODE, CAP_SERVED_LIST
+  local bound="$1" payload="$2"
+  mapfile -t CAP_SERVED_LINES < <(python3 - "$bound" "$payload" <<'PY' 2>/dev/null
+import json, sys
+
+bound, raw = sys.argv[1], sys.argv[2]
+if not raw.strip():
+    print("unreachable")
+    raise SystemExit(0)
+try:
+    doc = json.loads(raw)
+except Exception:
+    print("unparseable")
+    raise SystemExit(0)
+data = doc.get("data") if isinstance(doc, dict) else None
+if not isinstance(data, list) or not data:
+    if isinstance(doc, dict) and ("error" in doc or doc.get("code")):
+        print("error-body")
+    else:
+        print("unparseable")
+    raise SystemExit(0)
+entry = None
+for cand in data:
+    if isinstance(cand, dict):
+        cid = str(cand.get("id", ""))
+        if cid == bound or cid.split(":")[-1] == bound:
+            entry = cand
+            break
+if entry is None:
+    print("wrong-endpoint")
+    raise SystemExit(0)
+modalities = (entry.get("architecture") or {}).get("input_modalities")
+if not isinstance(modalities, list) or not modalities:
+    print("lacks-key")
+    raise SystemExit(0)
+print("ok")
+print(" ".join(str(m) for m in modalities))
+PY
+)
+  CAP_SERVED_MODE="${CAP_SERVED_LINES[0]:-unparseable}"
+  CAP_SERVED_LIST="${CAP_SERVED_LINES[1]:-}"
+}
+
+cap_declared_parse() { # cap_declared_parse <norm_base> <bound_id> -> sets CAP_DECLARED_MODE, CAP_DECLARED_LIST
+  local wb="$1" wi="$2"
+  mapfile -t CAP_DECLARED_LINES < <(awk -v wb="$wb" -v wi="$wi" '
+    /^[ ]*#/ { next }
+    function ind(s) { match(s, /[^ ]/); return RSTART ? RSTART - 1 : 0 }
+    /baseURL:/ {
+      s = $0; sub(/^[ ]+/, "", s); v = s; sub(/^baseURL:[ ]*/, "", v); gsub(/"/, "", v);
+      # Normalize the file value exactly like cap_norm_base normalizes the
+      # facts URL, or "/v1" versus a bare host never binds (verified failure
+      # mode: the shipped config ends /v1, the facts URL ends /v1/models).
+      sub(/\/$/, "", v); sub(/\/v1\/models$/, "", v); sub(/\/v1$/, "", v);
+      bi = ind($0);
+      if (v == wb) { inb = 1; bound = 1 } else { inb = 0 }
+      next
+    }
+    inb && ind($0) < bi { inb = 0; inl = 0; next }
+    inb == 0 { next }
+    /^[ ]*- id:/ {
+      s = $0; sub(/^[ ]*- id:[ ]*/, "", s); gsub(/"/, "", s);
+      if (s == wi) { seen_entry = 1; inm = 1 } else { inm = 0 }
+      inl = 0
+      next
+    }
+    inm && /^[ ]*(input|inputModalities):/ { ii = ind($0); inl = 1; next }
+    inl && /^[ ]*- / { s = $0; sub(/^[ ]*- */, "", s); gsub(/"/, "", s); out = (out == "" ? s : out " " s); next }
+    inl && ind($0) <= ii { inl = 0; next }
+    END {
+      if (!bound) { print "binding-failed" }
+      else if (!seen_entry) { print "no-entry" }
+      else if (out == "") { print "no-list" }
+      else { print "ok"; print out }
+    }
+  ' "$PATCH_FILE" 2>/dev/null)
+  CAP_DECLARED_MODE="${CAP_DECLARED_LINES[0]:-binding-failed}"
+  CAP_DECLARED_LIST="${CAP_DECLARED_LINES[1]:-}"
+}

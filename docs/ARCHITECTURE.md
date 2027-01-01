@@ -69,6 +69,8 @@ This project has three layers and one seam:
 
 User decision (2026-12-30): extract environment facts too (ports, paths, log patterns), not just model knowledge.
 
+**The capability check follows the same split (2027-01-01, wave 1).** The model-modality comparison has three legs, and `status` labels each: *what the engine reports* (the live models-endpoint probe: Reality, never a stale copy), *what the route declares on disk* (the `input:` list in the patch file: intent, edited by hand outside Corridor's managed block), and *what is in effect* (never claimed: DSH does not log the modality list it applied, so a route edit takes effect only at harness start). The match verdict is scoped to disk-versus-engine and never implies the running harness holds the same list. A missing declaration is not unknown: the provider plugin's default (text-only, recorded in `facts/dsh-defaults.env`, version-coupled) makes it a knowable narrower case. Mismatches are warnings, never drift, because a modality gap is a configuration condition rather than a corridor-arithmetic violation; the verdict and the exit code stay untouched. Full detail: `docs/plan-capability-check.md` and the RUNBOOK capability section.
+
 ## 5. The seam: JSON contract rules
 
 - Schemas are versioned: `corridor-list/v1`, `corridor-status/v1`.

@@ -68,6 +68,25 @@ impl crate::CorridorApp {
                 &verdict,
                 &format!("checked {} · auto-refresh {} s", crate::ago(self.last_refresh), self.refresh_secs),
             );
+            // Capability warnings ride right under the verdict: the CLI owns
+            // the classification (class, severity, action) and the GUI only
+            // picks a tint and paints the sentence it was handed (D1). A
+            // prominent severity takes the danger tone; anything else takes
+            // the warning tone.
+            for w in &s.capability_warnings {
+                let wtint = if w.severity == "prominent" {
+                    theme::DANGER_TEXT
+                } else {
+                    theme::WARN
+                };
+                widgets::banner(
+                    ui,
+                    wtint,
+                    &w.action,
+                    &format!("capability: {}", w.class),
+                );
+                ui.add_space(6.0);
+            }
             ui.add_space(12.0);
 
             widgets::card(ui, "The five numbers", |ui| {
@@ -120,6 +139,58 @@ impl crate::CorridorApp {
                 );
             });
 
+            // The capability legs, each labeled as the CLI labels them: what
+            // the engine reports, what the route declares on disk, and the
+            // standing in-effect honesty. When a leg has no list, the CLI's
+            // own class string stands in for it, verbatim, because inventing
+            // a friendlier word here would be the GUI interpreting the CLI.
+            // An older CLI without these keys parses to an empty state, and
+            // this card then renders nothing at all.
+            if !s.capability_state.is_empty() {
+                let served = if s.capability_served.is_empty() {
+                    s.capability_class.clone()
+                } else {
+                    s.capability_served.join(", ")
+                };
+                let declared = if s.capability_declared.is_empty() {
+                    s.capability_class.clone()
+                } else {
+                    s.capability_declared.join(", ")
+                };
+                let in_effect: &str = if s.capability_in_effect.is_empty() {
+                    "unknown"
+                } else {
+                    &s.capability_in_effect
+                };
+                widgets::card(ui, "Model capabilities", |ui| {
+                    widgets::setting_row(
+                        ui,
+                        "What the engine reports (input)",
+                        "The loaded model's own modality report, read live from the engine's models endpoint",
+                        &served,
+                        theme::TEXT,
+                        true,
+                    );
+                    widgets::setting_row(
+                        ui,
+                        "What the DSH route declares on disk (input)",
+                        "The route's input list in the patch file; DSH reads it at harness start",
+                        &declared,
+                        theme::TEXT,
+                        true,
+                    );
+                    widgets::setting_row(
+                        ui,
+                        "In effect",
+                        "What the running harness actually holds",
+                        in_effect,
+                        theme::MUTED,
+                        false,
+                    );
+                });
+                ui.add_space(4.0);
+            }
+
             // Drift, warnings and engine noise as sentences, each with its fix.
             if !s.drift_reasons.is_empty() {
                 ui.add_space(4.0);
@@ -156,7 +227,7 @@ impl crate::CorridorApp {
                     }
                 });
             }
-            if s.drift_reasons.is_empty() && s.warnings.is_empty() {
+            if s.drift_reasons.is_empty() && s.warnings.is_empty() && s.capability_warnings.is_empty() {
                 let margin = s
                     .profile
                     .as_ref()

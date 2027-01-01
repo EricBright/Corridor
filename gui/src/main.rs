@@ -61,6 +61,22 @@ struct StatusProfile {
     pub(crate) margin_left: Option<u64>,
 }
 
+/// One capability warning, exactly as the CLI classifies it (wave 1 of
+/// docs/plan-capability-check.md). The GUI never recomputes the class or the
+/// severity: it picks a tint from the handed string and paints the handed
+/// sentence (decision D1). The CLI also emits per-warning served/declared
+/// lists; the facade does not read them, because the capability card already
+/// shows the top-level lists, and serde ignores keys the struct omits.
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct CapabilityWarning {
+    #[serde(default)]
+    pub(crate) class: String,
+    #[serde(default)]
+    pub(crate) severity: String,
+    #[serde(default)]
+    pub(crate) action: String,
+}
+
 #[derive(Deserialize, Clone, Default)]
 pub(crate) struct StatusJson {
     pub(crate) wall: Option<u64>,
@@ -74,6 +90,21 @@ pub(crate) struct StatusJson {
     pub(crate) drift_reasons: Vec<String>,
     pub(crate) warnings: Vec<String>,
     pub(crate) engine_warnings: Vec<String>,
+    // Capability keys, all defaulted so an older CLI without them still
+    // parses: an empty capability_state means "no capability data", and the
+    // status page then renders no capability surface at all.
+    #[serde(default)]
+    pub(crate) capability_state: String,
+    #[serde(default)]
+    pub(crate) capability_class: String,
+    #[serde(default)]
+    pub(crate) capability_served: Vec<String>,
+    #[serde(default)]
+    pub(crate) capability_declared: Vec<String>,
+    #[serde(default)]
+    pub(crate) capability_warnings: Vec<CapabilityWarning>,
+    #[serde(default)]
+    pub(crate) capability_in_effect: String,
 }
 
 // ---------------------------------------------------------------- CLI plumbing
