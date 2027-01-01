@@ -17,7 +17,7 @@ nothing to produce and is worthless to skip once anyone hosts the bundle.
 | `mksquashfs` | the payload `appimagetool` packs | `/usr/bin`, installed |
 | `zsyncmake` | emits the `.zsync` metadata | linuxbrew, installed |
 | `zsync` | the client side an updater runs against a hosted copy | linuxbrew, installed |
-| Rust toolchain | builds `gui/target/release/corridor`, the payload | `gui/cargo.sh`, shared cargo-home |
+| Rust toolchain | builds `gui/target/release/corridor`, the payload | `gui/cargo.sh`, cargo-home resolver |
 
 Nothing downloads: every tool above is already on this machine, which is the
 D2 supply-chain rule applied to packaging as well as to dependencies. A

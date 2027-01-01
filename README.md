@@ -98,7 +98,7 @@ Backups of every touched file land in `logs/backups/<timestamp>/` (gitignored). 
 | docs/FALSIFIABILITY.md | Domain expert | on-demand | trusting the suite, or adding assertions | Phase B.0 audit: mutant ledger, sabotage verdicts, strengthening worklist |
 | docs/packaging.md | Operator | on-demand | shipping a build to a real desktop | AppImage recipe: AppDir layout, `appimagetool`, the `dist/` triple (AppImage + `.sha256` + `.zsync`), verification |
 | docs/STYLE.md | Maintainer | on-demand | writing or rewrapping prose in this repo | the prose conventions: flowing text, no hard wrapping, em dashes sparingly and never in the README |
-| gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI: eframe 0.37, built + D2-vetted against a shared cargo-home; `gui/cargo.sh` resolver (DECISIONS.md D2) |
+| gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI: eframe 0.37, built + D2-vetted; `gui/cargo.sh` cargo-home resolver (DECISIONS.md D2) |
 
 ## Authorship
 

@@ -8,13 +8,13 @@ Refreshed from eframe 0.32 to **0.37** during Phase D vetting (2026-12-30). The 
 
 ## Building
 
-Dependencies are **not** vendored into the repo. They live in a shared cargo-home on this machine (`My_AI_Tools/cargo-home`) that other projects reuse. Build through the resolver so the repo never depends on that folder's exact location:
+Dependencies are **not** vendored into the repo. They live in a cargo-home outside the repo: a cache on the build machine, shared across projects when the operator points the resolver at one. Build through the resolver so the repo never depends on any machine-specific folder:
 
 ```
 bash gui/cargo.sh build --release
 ```
 
-`gui/cargo.sh` resolves `CARGO_HOME` in this order: `$CORRIDOR_CARGO_HOME` (the relocation handle — point it at a moved folder), else the current shared home, else a fresh `~/.cargo-corridor`. If the resolved home has no unpacked registry it runs `cargo fetch` once (needs network); afterwards builds are offline. `Cargo.lock` is committed and pins the resolved tree, so the build is reproducible given the same cache.
+`gui/cargo.sh` resolves `CARGO_HOME` in this order: `$CORRIDOR_CARGO_HOME` (the relocation handle: point it at a shared cache or any other home), else a project-local `~/.cargo-corridor`, created on first use. If the resolved home has no unpacked registry it runs `cargo fetch` once (needs network); afterwards builds are offline. `Cargo.lock` is committed and pins the resolved tree, so the build is reproducible given the same cache.
 
 ## Headless GUI verification — gui/test-nested
 

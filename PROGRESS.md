@@ -54,6 +54,8 @@
 
 18. Wrap-up and open work (2026-12-31 night): the archive ritual ran again; this file reconciled, the version bumped to v3, the tag on the closing commit. The headless-gui-wayland skill was polished into a self-contained form (generic language; its own `scripts/nested-session.sh` wrapper instead of pointers into other repositories' folders). Open work recorded for the next session: the MCP facility at the CLI layer, the subagent policy-inheritance check, input injection for the capture route's non-default pages, and single-sourcing the GUI's version literals against the manifest.
 
+19. Resolver portability fix (2027-01-01): `gui/cargo.sh` no longer carries a machine-relative shared-home path. It resolved a machine-specific cargo-home folder relative to the working directory, a branch that only existed from one particular parent folder and was dead code from the repository root, so the effective home had silently been the project-local fallback all along. The resolver is now `$CORRIDOR_CARGO_HOME` (the relocation handle: point it at a shared cache or any home) else `~/.cargo-corridor`, and the repo carries no machine-specific folder names; `gui/README.md`, the README index line, and the packaging recipe's toolchain line follow. No published history rewritten; the bundle bytes are unaffected because the resolver is a build-time tool, not part of the bundle.
+
 ## Decided — GUI route: Path A, egui/eframe in Rust (2026-12-30 daytime)
 
 **Decision:** egui/eframe in Rust, themed to feel Plasma-like. Kirigami/Qt set aside (no pure-Rust path; user confirmed "native-looking is enough"). yad is the zero-dependency fallback; CLI-only a valid endpoint. The vetting protocol (fetch → audit → user review → vendor → build) still gates any compile.
