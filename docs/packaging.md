@@ -38,13 +38,14 @@ mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
 # 2. The payload: the release binary and the CLI it facades over, both from
 #    the committed tree. The GUI's AppImage branch looks for the CLI at
-#    usr/lib/corridor/, and the CLI resolves its own facts relative to its
-#    script location, so the tree stages unmodified; the execute bit is
-#    re-asserted because a stray copy might not carry it.
+#    usr/lib/corridor/, and the CLI resolves its facts, profiles, and shipped
+#    reference relative to its own script location, so the tree stages
+#    unmodified; the execute bit is re-asserted because a stray copy might
+#    not carry it.
 bash gui/cargo.sh build --release
 cp gui/target/release/corridor "$APPDIR/usr/bin/corridor"
 mkdir -p "$APPDIR/usr/lib/corridor"
-cp -r strata-dsh-corridor.sh lib facts "$APPDIR/usr/lib/corridor/"
+cp -r strata-dsh-corridor.sh lib facts profiles shipped "$APPDIR/usr/lib/corridor/"
 chmod +x "$APPDIR/usr/lib/corridor/strata-dsh-corridor.sh"
 
 # 3. Desktop integration, from the tracked icon asset.
@@ -109,7 +110,7 @@ name; the filename is set by the argument, so the CiteWell-shaped
 | `corridor.png`, `.DirIcon` | icon at the bundle root and the dir icon link |
 | `usr/bin/corridor` | the release binary — about 21 MB stripped |
 | `usr/share/icons/hicolor/256x256/apps/corridor.png` | icon-theme entry |
-| `usr/lib/corridor/` | the CLI the GUI facades over: the script, `lib/`, and `facts/`, staged unmodified so the CLI's own path resolution finds them inside the bundle |
+| `usr/lib/corridor/` | the CLI the GUI facades over: the script plus `lib/`, `facts/`, `profiles/`, and `shipped/`, staged unmodified so the CLI's own path resolution finds them inside the bundle |
 
 The binary links against the **system** graphics stack — Vulkan, Wayland,
 X11 — and the bundle does not carry those libraries. That is a deliberate
