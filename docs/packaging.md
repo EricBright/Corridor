@@ -36,9 +36,16 @@ files from inside `dist/` so their recorded filenames match the image name.
 APPDIR="$(mktemp -d)/AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/icons/hicolor/256x256/apps"
 
-# 2. The payload: the release binary, built from the committed tree.
+# 2. The payload: the release binary and the CLI it facades over, both from
+#    the committed tree. The GUI's AppImage branch looks for the CLI at
+#    usr/lib/corridor/, and the CLI resolves its own facts relative to its
+#    script location, so the tree stages unmodified; the execute bit is
+#    re-asserted because a stray copy might not carry it.
 bash gui/cargo.sh build --release
 cp gui/target/release/corridor "$APPDIR/usr/bin/corridor"
+mkdir -p "$APPDIR/usr/lib/corridor"
+cp -r strata-dsh-corridor.sh lib facts "$APPDIR/usr/lib/corridor/"
+chmod +x "$APPDIR/usr/lib/corridor/strata-dsh-corridor.sh"
 
 # 3. Desktop integration, from the tracked icon asset.
 cp gui/icons/corridor.png "$APPDIR/corridor.png"
@@ -102,6 +109,7 @@ name; the filename is set by the argument, so the CiteWell-shaped
 | `corridor.png`, `.DirIcon` | icon at the bundle root and the dir icon link |
 | `usr/bin/corridor` | the release binary — about 21 MB stripped |
 | `usr/share/icons/hicolor/256x256/apps/corridor.png` | icon-theme entry |
+| `usr/lib/corridor/` | the CLI the GUI facades over: the script, `lib/`, and `facts/`, staged unmodified so the CLI's own path resolution finds them inside the bundle |
 
 The binary links against the **system** graphics stack — Vulkan, Wayland,
 X11 — and the bundle does not carry those libraries. That is a deliberate
@@ -176,6 +184,17 @@ readelf --string-dump=.upd_info --wide dist/Corridor-x86_64.AppImage | grep -oE 
 ```
 
 The string must be the GitHub Releases transport: username `EricBright`, repository `Corridor`, tag `latest`, and a filename pattern matching the shipped `.zsync`.
+
+The bundle must also carry the CLI it facades over, and that payload must run from inside the image, because the GUI only finds it through this layout:
+
+```bash
+T=$(mktemp -d) && cp -p dist/Corridor-x86_64.AppImage "$T"/ && cd "$T" \
+  && ./Corridor-x86_64.AppImage --appimage-extract 'usr/lib/corridor/*' >/dev/null \
+  && bash squashfs-root/usr/lib/corridor/strata-dsh-corridor.sh status 256k-corridor --json >/dev/null \
+  && echo "bundled CLI runs inside the image"
+```
+
+The bundled script must exit clean on a read-only `status`; a failure here is the detection gap the recipe's payload step exists to close.
 
 Why not run the `zsync` client as the check? Because it is a downloader, not
 an offline verifier. Its block hashes are validated against bytes it fetches,

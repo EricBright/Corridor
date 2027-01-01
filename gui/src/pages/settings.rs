@@ -11,9 +11,10 @@ use crate::{overrides, theme, widgets};
 
 impl crate::CorridorApp {
     pub fn page_settings(&mut self, ui: &mut egui::Ui) {
-        // Read the layer-2 file once, on first view, so the field shows what
-        // the CLI would actually send and the status line is truthful before
-        // any save happens. The key itself never leaves the buffer.
+        // Read the layer-2 file once, on first view, so the status line is
+        // truthful before any save happens. The field never carries the
+        // stored key: it holds only what the owner is about to save, so a
+        // paste can never land on top of the existing secret.
         if !self.api_key_loaded {
             self.api_key_loaded = true;
             self.api_key_status = match overrides::overrides_path() {
@@ -23,10 +24,11 @@ impl crate::CorridorApp {
                         path.display()
                     ),
                     Some(key) if key.is_empty() => {
-                        "the saved key is empty, so the CLI runs keyless".to_string()
+                        "the stored key is empty, so the CLI runs keyless".to_string()
                     }
-                    Some(_) => format!(
-                        "a key is set; the CLI reads it from {} on every run",
+                    Some(key) => format!(
+                        "a key is set ({}); the CLI reads it from {} on every run",
+                        overrides::describe_key(&key),
                         path.display()
                     ),
                 },
@@ -119,17 +121,18 @@ impl crate::CorridorApp {
                         // Right-aligned group. The show control is the same
                         // switch widget as the raw-output row, not a checkbox,
                         // for the reason recorded there: the square is nearly
-                        // invisible on a dark card.
+                        // invisible on a dark card. It masks what is being
+                        // typed; the stored key is never rendered at all.
                         if widgets::button(ui, "Save", widgets::Btn::Primary, true).clicked() {
-                            persist_api_key(&self.api_key_buf, &mut self.api_key_status);
+                            persist_api_key(&mut self.api_key_buf, &mut self.api_key_status);
                         }
                         let mut edit = egui::TextEdit::singleline(&mut self.api_key_buf)
-                            .hint_text("paste or type the key")
+                            .hint_text("paste the key here; saving empty clears it")
                             .desired_width(280.0);
                         if !self.api_key_show {
                             // egui's password mode: letters hidden and the
-                            // field refuses copies, so the key stays on screen
-                            // only while the owner explicitly shows it.
+                            // field refuses copies, so what is being typed
+                            // stays on screen only while the owner shows it.
                             edit = edit.password(true);
                         }
                         ui.add(edit);
@@ -232,18 +235,43 @@ fn about_row(ui: &mut egui::Ui, title: &str, value: &str) {
 
 /// Save the buffer into the layer-2 file and report the outcome under the
 /// field. The key itself never appears in the status text; only the file's
-/// location and the outcome do.
-fn persist_api_key(buffer: &str, status: &mut String) {
-    match overrides::overrides_path() {
-        Some(path) => match overrides::write_api_key(&path, buffer) {
-            Ok(()) => {
-                *status = format!(
-                    "saved to {} (owner-only file, outside the repository)",
-                    path.display()
-                );
-            }
-            Err(err) => *status = format!("could not save: {err}"),
-        },
-        None => *status = "HOME is unset, so the config home cannot be resolved".to_string(),
+/// location and the outcome do. A doubled paste is refused, a value with
+/// surrounding whitespace is trimmed and says so, an empty buffer clears,
+/// and a successful save empties the field so nothing can be re-saved on
+/// top of itself.
+fn persist_api_key(buffer: &mut String, status: &mut String) {
+    let prepared = overrides::prepare_key(buffer);
+    let path = match overrides::overrides_path() {
+        Some(p) => p,
+        None => {
+            *status = "HOME is unset, so the config home cannot be resolved".to_string();
+            return;
+        }
+    };
+    let result = match prepared {
+        overrides::Prepared::Set(value) => {
+            let trimmed = buffer.as_str() != value.as_str();
+            overrides::write_api_key(&path, &value).map(|()| trimmed)
+        }
+        overrides::Prepared::Clear => overrides::write_api_key(&path, "").map(|()| false),
+        overrides::Prepared::Doubled => {
+            *status = "that value is the same string twice, the signature of a paste landing twice in one field; paste a single copy and save again".to_string();
+            return;
+        }
+    };
+    match result {
+        Ok(trimmed) => {
+            *status = format!(
+                "saved to {} (owner-only file, outside the repository){}",
+                path.display(),
+                if trimmed {
+                    "; surrounding whitespace trimmed"
+                } else {
+                    ""
+                }
+            );
+            buffer.clear();
+        }
+        Err(err) => *status = format!("could not save: {err}"),
     }
 }

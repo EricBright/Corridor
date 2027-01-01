@@ -138,6 +138,49 @@ pub(crate) fn write_api_key(path: &Path, value: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// What a typed key prepares to become when the owner presses Save.
+#[derive(Debug)]
+pub(crate) enum Prepared {
+    /// A value to write to the file.
+    Set(String),
+    /// The owner typed nothing: the save removes the stored key, which the
+    /// CLI reads as keyless.
+    Clear,
+    /// The value is its own first half repeated, the signature of a paste
+    /// landing twice in one field. Refused rather than written: a doubled
+    /// key is an invalid key, and writing it would turn a clear mistake
+    /// into a confusing 401 later.
+    Doubled,
+}
+
+/// Prepare a typed key for the file: trim surrounding whitespace (a paste
+/// artifact; keys carry none), then refuse a value that is its own first
+/// half twice over. The caller reports the trim so nothing touches the
+/// secret silently.
+pub(crate) fn prepare_key(raw: &str) -> Prepared {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Prepared::Clear;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len().is_multiple_of(2) && bytes[..bytes.len() / 2] == bytes[bytes.len() / 2..] {
+        return Prepared::Doubled;
+    }
+    Prepared::Set(trimmed.to_string())
+}
+
+/// A non-disclosing summary of a stored key: its length and last four
+/// characters, enough to tell two keys apart without rendering the secret
+/// on screen.
+pub(crate) fn describe_key(value: &str) -> String {
+    if value.is_empty() {
+        return "empty".to_string();
+    }
+    let chars: Vec<char> = value.chars().collect();
+    let tail: String = chars[chars.len().saturating_sub(4)..].iter().collect();
+    format!("{} chars, ends {tail}", chars.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -269,5 +312,34 @@ mod tests {
         }
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn prepare_trims_and_refuses_a_doubled_paste() {
+        assert!(matches!(prepare_key(""), Prepared::Clear));
+        assert!(matches!(prepare_key("   "), Prepared::Clear));
+        match prepare_key("  abc123  ") {
+            Prepared::Set(v) => assert_eq!(v, "abc123"),
+            other => panic!("expected Set, got {other:?}"),
+        }
+        assert!(matches!(prepare_key("abab"), Prepared::Doubled));
+        assert!(matches!(prepare_key("abcabc"), Prepared::Doubled));
+        // An even length that is not two equal halves is a normal key.
+        match prepare_key("abcd") {
+            Prepared::Set(v) => assert_eq!(v, "abcd"),
+            other => panic!("expected Set, got {other:?}"),
+        }
+        // Odd lengths cannot be exactly doubled.
+        match prepare_key("abcabca") {
+            Prepared::Set(v) => assert_eq!(v, "abcabca"),
+            other => panic!("expected Set, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn describe_key_never_renders_the_secret() {
+        assert_eq!(describe_key("abcd1234efgh"), "12 chars, ends efgh");
+        assert_eq!(describe_key("ab"), "2 chars, ends ab");
+        assert_eq!(describe_key(""), "empty");
     }
 }
