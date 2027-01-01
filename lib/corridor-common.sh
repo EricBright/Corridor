@@ -42,6 +42,11 @@ cat_log() {
 fetch_models_json() {
   if [[ -n "${MODELS_JSON:-}" && -f "${MODELS_JSON:-}" ]]; then
     cat "$MODELS_JSON"
+  elif [[ -n "${STRATA_API_KEY:-}" ]]; then
+    # The engine may demand a key (401 without one). When the operator has
+    # supplied STRATA_API_KEY (environment or user-overrides.env), send it as
+    # a bearer token; engines that do not demand a key ignore the header.
+    curl -s -m "${CURL_TIMEOUT:-5}" -H "Authorization: Bearer ${STRATA_API_KEY}" "${MODELS_URL:-}" 2>/dev/null
   else
     curl -s -m "${CURL_TIMEOUT:-5}" "${MODELS_URL:-}" 2>/dev/null
   fi

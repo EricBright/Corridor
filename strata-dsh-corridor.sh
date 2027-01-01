@@ -189,10 +189,14 @@ discover_session_log() {
   printf '%s' "$f"
 }
 
-read_log_field() { # read_log_field <event> <json-key> → last occurrence in session log
+read_log_field() { # read_log_field <event> <json-key> → last occurrence carrying the key in session log
   local f; f=$(discover_session_log)
   [[ -n "$f" && -f "$f" ]] || return 1
-  cat_log "$f" | grep -a "\"$1\"" | tail -1 | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*[0-9]+" | grep -oE '[0-9]+$'
+  # The key filter precedes tail: not every request/header line carries
+  # maxTokens (the current log format omits it from some events), and taking
+  # the last event unconditionally would null the read while an earlier event
+  # carries the field. The last occurrence carrying the key is the honest read.
+  cat_log "$f" | grep -a "\"$1\"" | grep -a "\"$2\"" | tail -1 | grep -oE "\"$2\"[[:space:]]*:[[:space:]]*[0-9]+" | grep -oE '[0-9]+$'
 }
 
 discover_engine_log() {
