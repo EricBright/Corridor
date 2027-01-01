@@ -224,6 +224,10 @@ pub(crate) struct CorridorApp {
     pub(crate) api_key_show: bool,
     pub(crate) api_key_status: String,
     pub(crate) api_key_loaded: bool,
+    /// Whether a non-empty key is stored right now, so the field's hint and
+    /// the save messages can say "already saved" when that is the truth
+    /// instead of inviting a first-time paste.
+    pub(crate) api_key_present: bool,
 
     pub(crate) last_label: String,
     pub(crate) last_output: String,
@@ -270,6 +274,7 @@ impl CorridorApp {
             api_key_show: false,
             api_key_status: String::new(),
             api_key_loaded: false,
+            api_key_present: false,
             last_label: String::new(),
             last_output: String::new(),
             recent: Vec::new(),

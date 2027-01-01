@@ -11,29 +11,43 @@ use crate::{overrides, theme, widgets};
 
 impl crate::CorridorApp {
     pub fn page_settings(&mut self, ui: &mut egui::Ui) {
-        // Read the layer-2 file once, on first view, so the status line is
-        // truthful before any save happens. The field never carries the
-        // stored key: it holds only what the owner is about to save, so a
-        // paste can never land on top of the existing secret.
+        // Read the layer-2 file once, on first view, so the status line and
+        // the field's hint are truthful before any save happens. The field
+        // never carries the stored key: it holds only what the owner is about
+        // to save, so a paste can never land on top of the existing secret.
+        // The stored state also flips the hint, because an empty field beside
+        // a Save button reads as "paste here first" even when a key is
+        // already stored, and that affordance lie is the defect this fixes.
         if !self.api_key_loaded {
             self.api_key_loaded = true;
-            self.api_key_status = match overrides::overrides_path() {
+            let (present, status) = match overrides::overrides_path() {
                 Some(path) => match overrides::read_api_key(&path) {
-                    None => format!(
-                        "no key set yet; the file the CLI sources is expected at {}",
-                        path.display()
+                    None => (
+                        false,
+                        format!(
+                            "no key saved yet; paste one and Save to create the file the CLI sources at {}",
+                            path.display()
+                        ),
                     ),
-                    Some(key) if key.is_empty() => {
-                        "the stored key is empty, so the CLI runs keyless".to_string()
-                    }
-                    Some(key) => format!(
-                        "a key is set ({}); the CLI reads it from {} on every run",
-                        overrides::describe_key(&key),
-                        path.display()
+                    Some(key) if key.is_empty() => (
+                        false,
+                        "the stored value is empty, so the CLI runs keyless; paste a key and Save to set one".to_string(),
+                    ),
+                    Some(key) => (
+                        true,
+                        format!(
+                            "a key is already saved ({}). Saving a new value replaces it; the field never appends to the stored key.",
+                            overrides::describe_key(&key)
+                        ),
                     ),
                 },
-                None => "HOME is unset, so the config home cannot be resolved".to_string(),
+                None => (
+                    false,
+                    "HOME is unset, so the config home cannot be resolved".to_string(),
+                ),
             };
+            self.api_key_present = present;
+            self.api_key_status = status;
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
             widgets::page_header(
@@ -116,7 +130,7 @@ impl crate::CorridorApp {
                 setting_control_row(
                     ui,
                     "Strata API key",
-                    "the key Strata's serving API demands; the CLI sends it whenever one is set",
+                    "the key Strata's serving API demands; Save replaces the stored key in a single line, it is never appended",
                     |ui| {
                         // Right-aligned group. The show control is the same
                         // switch widget as the raw-output row, not a checkbox,
@@ -124,10 +138,23 @@ impl crate::CorridorApp {
                         // invisible on a dark card. It masks what is being
                         // typed; the stored key is never rendered at all.
                         if widgets::button(ui, "Save", widgets::Btn::Primary, true).clicked() {
-                            persist_api_key(&mut self.api_key_buf, &mut self.api_key_status);
+                            persist_api_key(
+                                &mut self.api_key_buf,
+                                &mut self.api_key_status,
+                                &mut self.api_key_present,
+                            );
                         }
+                        // The hint carries the stored state, because an empty
+                        // field beside a Save button invites a first-time paste
+                        // even when a key is already saved, and the owner
+                        // flagged that affordance lie as a future defect.
+                        let field_hint = if self.api_key_present {
+                            "the key is already saved; paste a different one to replace it"
+                        } else {
+                            "paste the key here"
+                        };
                         let mut edit = egui::TextEdit::singleline(&mut self.api_key_buf)
-                            .hint_text("paste the key here; saving empty clears it")
+                            .hint_text(field_hint)
                             .desired_width(280.0);
                         if !self.api_key_show {
                             // egui's password mode: letters hidden and the
@@ -146,6 +173,13 @@ impl crate::CorridorApp {
                     egui::RichText::new(&self.api_key_status)
                         .size(theme::META)
                         .color(theme::MUTED),
+                );
+                ui.label(
+                    egui::RichText::new(
+                        "The field holds only what you are about to save. An empty save clears the stored key and the CLI then runs keyless.",
+                    )
+                    .size(theme::HINT)
+                    .color(theme::MUTED),
                 );
             });
 
@@ -238,8 +272,10 @@ fn about_row(ui: &mut egui::Ui, title: &str, value: &str) {
 /// location and the outcome do. A doubled paste is refused, a value with
 /// surrounding whitespace is trimmed and says so, an empty buffer clears,
 /// and a successful save empties the field so nothing can be re-saved on
-/// top of itself.
-fn persist_api_key(buffer: &mut String, status: &mut String) {
+/// top of itself. The messages distinguish the three outcomes the owner can
+/// intend: replacing a stored key, saving a first key, and clearing, so the
+/// line under the field never leaves the stored state implicit.
+fn persist_api_key(buffer: &mut String, status: &mut String, present: &mut bool) {
     let prepared = overrides::prepare_key(buffer);
     let path = match overrides::overrides_path() {
         Some(p) => p,
@@ -248,10 +284,13 @@ fn persist_api_key(buffer: &mut String, status: &mut String) {
             return;
         }
     };
-    let result = match prepared {
+    let had_key = overrides::read_api_key(&path)
+        .map(|k| !k.is_empty())
+        .unwrap_or(false);
+    let result = match &prepared {
         overrides::Prepared::Set(value) => {
             let trimmed = buffer.as_str() != value.as_str();
-            overrides::write_api_key(&path, &value).map(|()| trimmed)
+            overrides::write_api_key(&path, value).map(|()| trimmed)
         }
         overrides::Prepared::Clear => overrides::write_api_key(&path, "").map(|()| false),
         overrides::Prepared::Doubled => {
@@ -261,15 +300,31 @@ fn persist_api_key(buffer: &mut String, status: &mut String) {
     };
     match result {
         Ok(trimmed) => {
-            *status = format!(
-                "saved to {} (owner-only file, outside the repository){}",
-                path.display(),
-                if trimmed {
-                    "; surrounding whitespace trimmed"
-                } else {
-                    ""
-                }
-            );
+            let is_clear = matches!(prepared, overrides::Prepared::Clear);
+            *present = !is_clear;
+            let trim_note = if trimmed {
+                "; surrounding whitespace trimmed"
+            } else {
+                ""
+            };
+            *status = if is_clear {
+                format!(
+                    "cleared the stored key; the CLI now runs keyless until a new save at {}",
+                    path.display()
+                )
+            } else if had_key {
+                format!(
+                    "replaced the stored key at {} (owner-only file, outside the repository){}",
+                    path.display(),
+                    trim_note
+                )
+            } else {
+                format!(
+                    "saved a new key to {} (owner-only file, outside the repository){}",
+                    path.display(),
+                    trim_note
+                )
+            };
             buffer.clear();
         }
         Err(err) => *status = format!("could not save: {err}"),
