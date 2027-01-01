@@ -1,14 +1,38 @@
 //! The minimal settings page the owner approved: the knobs the app actually
 //! has today — where the CLI lives, how often Status re-reads, and whether the
-//! raw-output drawer opens by itself — plus an about block that names the
-//! palette and font sources instead of hiding them.
+//! raw-output drawer opens by itself — plus the Strata API key, so the secret
+//! the CLI needs is managed from inside the app instead of by hand-editing a
+//! text file, and an about block that names the palette and font sources
+//! instead of hiding them.
 
 use eframe::egui;
 
-use crate::{theme, widgets};
+use crate::{overrides, theme, widgets};
 
 impl crate::CorridorApp {
     pub fn page_settings(&mut self, ui: &mut egui::Ui) {
+        // Read the layer-2 file once, on first view, so the field shows what
+        // the CLI would actually send and the status line is truthful before
+        // any save happens. The key itself never leaves the buffer.
+        if !self.api_key_loaded {
+            self.api_key_loaded = true;
+            self.api_key_status = match overrides::overrides_path() {
+                Some(path) => match overrides::read_api_key(&path) {
+                    None => format!(
+                        "no key set yet; the file the CLI sources is expected at {}",
+                        path.display()
+                    ),
+                    Some(key) if key.is_empty() => {
+                        "the saved key is empty, so the CLI runs keyless".to_string()
+                    }
+                    Some(_) => format!(
+                        "a key is set; the CLI reads it from {} on every run",
+                        path.display()
+                    ),
+                },
+                None => "HOME is unset, so the config home cannot be resolved".to_string(),
+            };
+        }
         egui::ScrollArea::vertical().show(ui, |ui| {
             widgets::page_header(
                 ui,
@@ -86,8 +110,48 @@ impl crate::CorridorApp {
             });
 
             ui.add_space(14.0);
+            widgets::card(ui, "Engine access", |ui| {
+                setting_control_row(
+                    ui,
+                    "Strata API key",
+                    "the key Strata's serving API demands; the CLI sends it whenever one is set",
+                    |ui| {
+                        // Right-aligned group. The show control is the same
+                        // switch widget as the raw-output row, not a checkbox,
+                        // for the reason recorded there: the square is nearly
+                        // invisible on a dark card.
+                        if widgets::button(ui, "Save", widgets::Btn::Primary, true).clicked() {
+                            persist_api_key(&self.api_key_buf, &mut self.api_key_status);
+                        }
+                        let mut edit = egui::TextEdit::singleline(&mut self.api_key_buf)
+                            .hint_text("paste or type the key")
+                            .desired_width(280.0);
+                        if !self.api_key_show {
+                            // egui's password mode: letters hidden and the
+                            // field refuses copies, so the key stays on screen
+                            // only while the owner explicitly shows it.
+                            edit = edit.password(true);
+                        }
+                        ui.add(edit);
+                        widgets::toggle(ui, &mut self.api_key_show);
+                        ui.label(
+                            egui::RichText::new("show").size(theme::HINT).color(theme::MUTED),
+                        );
+                    },
+                );
+                ui.label(
+                    egui::RichText::new(&self.api_key_status)
+                        .size(theme::META)
+                        .color(theme::MUTED),
+                );
+            });
+
+            ui.add_space(14.0);
             widgets::card(ui, "About", |ui| {
-                about_row(ui, "Version", "v0.1.0");
+                // Single-sourced from the crate manifest, so the bundle's
+                // version can never drift from the desktop entry's, which the
+                // packaging recipe derives from the same file.
+                about_row(ui, "Version", &format!("v{}", env!("CARGO_PKG_VERSION")));
                 about_row(
                     ui,
                     "Palette",
@@ -164,4 +228,22 @@ fn about_row(ui: &mut egui::Ui, title: &str, value: &str) {
         );
     });
     ui.add_space(6.0);
+}
+
+/// Save the buffer into the layer-2 file and report the outcome under the
+/// field. The key itself never appears in the status text; only the file's
+/// location and the outcome do.
+fn persist_api_key(buffer: &str, status: &mut String) {
+    match overrides::overrides_path() {
+        Some(path) => match overrides::write_api_key(&path, buffer) {
+            Ok(()) => {
+                *status = format!(
+                    "saved to {} (owner-only file, outside the repository)",
+                    path.display()
+                );
+            }
+            Err(err) => *status = format!("could not save: {err}"),
+        },
+        None => *status = "HOME is unset, so the config home cannot be resolved".to_string(),
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "corridor"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Corridor — novice-friendly GUI over the strata-dsh-corridor CLI"
 

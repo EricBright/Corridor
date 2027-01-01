@@ -8,9 +8,11 @@
 //
 // Structure: this file owns the app state, the CLI plumbing and the window
 // shell (sidebar rail, status bar, page routing). Pages live in `pages/`,
-// shared atoms in `widgets.rs`, colour and type in `theme.rs`. The mockups
+// the layer-2 secrets file the CLI sources in `overrides.rs`, shared atoms
+// in `widgets.rs`, colour and type in `theme.rs`. The mockups
 // the layout follows live in corridor-gui-mockups/ at the repo root.
 
+mod overrides;
 mod pages;
 mod theme;
 mod widgets;
@@ -215,6 +217,13 @@ pub(crate) struct CorridorApp {
     pub(crate) refresh_secs: u32,
     pub(crate) raw_auto: bool,
     pub(crate) cli_override: String,
+    /// The Settings page's Strata API key field: the editable buffer, the
+    /// show/hide flag, the status line under the field, and whether the
+    /// layer-2 file has been read yet (the load happens once, on first view).
+    pub(crate) api_key_buf: String,
+    pub(crate) api_key_show: bool,
+    pub(crate) api_key_status: String,
+    pub(crate) api_key_loaded: bool,
 
     pub(crate) last_label: String,
     pub(crate) last_output: String,
@@ -257,6 +266,10 @@ impl CorridorApp {
             bootstrapped: false,
             raw_auto: false,
             cli_override: String::new(),
+            api_key_buf: String::new(),
+            api_key_show: false,
+            api_key_status: String::new(),
+            api_key_loaded: false,
             last_label: String::new(),
             last_output: String::new(),
             recent: Vec::new(),
