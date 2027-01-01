@@ -669,12 +669,21 @@ impl CorridorApp {
         ui.add_space(10.0);
         widgets::rule(ui);
         ui.add_space(8.0);
+        // The version derives from the crate manifest, the same single
+        // source the About card and the packaging recipe read, so the
+        // sidebar footer can never drift from the bundle that carries it.
+        // The hardcoded v0.1.0 that lived here was caught by the owner's
+        // screenshot on 2027-01-01, the day the manifest said 0.2.0.
         ui.label(
-            egui::RichText::new(if self.cli.is_some() {
-                "v0.1.0 · CLI found"
-            } else {
-                "v0.1.0 · CLI not found"
-            })
+            egui::RichText::new(format!(
+                "v{} · {}",
+                env!("CARGO_PKG_VERSION"),
+                if self.cli.is_some() {
+                    "CLI found"
+                } else {
+                    "CLI not found"
+                }
+            ))
             .size(theme::META)
             .color(theme::FAINT),
         );
