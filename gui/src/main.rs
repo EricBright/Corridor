@@ -98,6 +98,11 @@ pub(crate) struct ResolveJson {
     pub(crate) save_note: String,
     #[serde(default)]
     pub(crate) card_note: String,
+    /// The negative-margin explanation (D13): empty when the margin under the
+    /// wall is zero, positive, or the wall is unknown; the CLI-owned sentence
+    /// otherwise. Additive to corridor-resolve/v1.
+    #[serde(default)]
+    pub(crate) wall_note: String,
     #[serde(default)]
     pub(crate) named_ticks: Vec<NamedTick>,
     #[serde(default)]
@@ -380,6 +385,9 @@ pub(crate) struct CorridorApp {
     pub(crate) custom_ack: bool,
     pub(crate) custom_loaded: bool,
     pub(crate) custom_err: String,
+    /// The custom card's explanation expander: collapsed in every state by
+    /// default, and the user's open/close choice survives refreshes (D13).
+    pub(crate) custom_expl_open: bool,
 
     pub(crate) last_label: String,
     pub(crate) last_output: String,
@@ -435,6 +443,7 @@ impl CorridorApp {
             custom_ack: false,
             custom_loaded: false,
             custom_err: String::new(),
+            custom_expl_open: false,
             last_label: String::new(),
             last_output: String::new(),
             recent: Vec::new(),

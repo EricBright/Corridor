@@ -11,6 +11,13 @@ use eframe::egui;
 
 use crate::{theme, widgets};
 
+/// The standing reading guide for the safe state (D13, 2027-01-02): static
+/// prose with no corridor numbers, so it carries no fact that can go stale
+/// silently. The facade rule targets numeric literals (facade-lint.sh);
+/// prose is judged by review, and this is reviewed. It absorbs the gray
+/// provenance line, so the card has one home for explanations.
+const READING_GUIDE: &str = "The trigger point is where compaction starts trimming the conversation. Margin left is the room between the trigger and the output cap. Margin under the wall compares your window to the engine's current room. The estimated cycle is the growth between compactions. The input ceiling is what is left for your side of the conversation once the cap and the minimum summary are set aside.";
+
 impl crate::CorridorApp {
     pub fn page_corridors(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -528,45 +535,84 @@ impl crate::CorridorApp {
                     Self::readout(ui, "INPUT CEILING", &ceil, theme::TEXT);
                 });
                 ui.add_space(8.0);
-                let note = r
-                    .as_ref()
-                    .map(|rr| rr.card_note.clone())
-                    .unwrap_or_else(|| {
-                        "Readouts arrive once the CLI answers for these slider values.".into()
-                    });
-                ui.label(
-                    egui::RichText::new(note)
-                        .size(theme::HINT)
-                        .color(theme::FAINT),
+                // The always-present explanation slot (D13, 2027-01-02): one
+                // collapsed row in every state, a per-state header, and a
+                // belly that is CLI-owned prose where the CLI owns it and the
+                // standing guide where it does not. The gray provenance line
+                // it replaces is absorbed into the safe-state belly, so the
+                // card has one home for explanations and never reshapes when
+                // the state changes: the row is present in every state.
+                let (expl_header, expl_body) = match r.as_ref() {
+                    Some(rr) if !rr.wall_note.is_empty() => (
+                        "What a negative margin means".to_string(),
+                        rr.wall_note.clone(),
+                    ),
+                    Some(rr) if needs_ack && rr.risk_statement.is_some() => (
+                        "Why this needs your acknowledgement".to_string(),
+                        rr.risk_statement.clone().unwrap_or_default(),
+                    ),
+                    Some(rr) if !rr.gate_ok => {
+                        ("Why Apply is locked".to_string(), rr.gate_reasons.join(" "))
+                    }
+                    Some(rr) if rr.matching_preset.is_none() => (
+                        "Why this cannot be applied yet".to_string(),
+                        rr.apply_note.clone(),
+                    ),
+                    Some(rr) => (
+                        "How to read these numbers".to_string(),
+                        format!("{} {}", READING_GUIDE, rr.card_note),
+                    ),
+                    None => (
+                        "How to read these numbers".to_string(),
+                        READING_GUIDE.to_string(),
+                    ),
+                };
+                widgets::expander(
+                    ui,
+                    "custom-card",
+                    &expl_header,
+                    &expl_body,
+                    &mut self.custom_expl_open,
                 );
                 // One blunt banner class at a time: danger for a gate
                 // violation, warning plus acknowledgement for a risk class,
                 // and the calm gate-pass line only in the absence of both.
+                // The block reserves a fixed vertical slot measured at the
+                // current width (D13, 2027-01-02), so a class switch never
+                // reshapes the card: the Apply row below sits at the same
+                // height in every class. The slot is the tallest of the
+                // classes' natural heights, measured without drawing.
                 if let Some(rr) = &r {
+                    let danger_text = rr.gate_reasons.join(" ");
+                    let warn_text = rr.risk_statement.clone().unwrap_or_default();
+                    let calm_text = rr.gate_pass_note.clone();
+                    let ack_text = "I understand the risks and want to apply this corridor.";
+                    let slot = Self::banner_slot_height(
+                        ui,
+                        &danger_text,
+                        &warn_text,
+                        &calm_text,
+                        ack_text,
+                        needs_ack,
+                    );
+                    ui.add_space(10.0);
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), slot),
+                        egui::Sense::hover(),
+                    );
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                     if !rr.gate_ok {
-                        ui.add_space(10.0);
-                        widgets::banner(ui, theme::DANGER_TEXT, &rr.gate_reasons.join(" "), "");
+                        widgets::banner(&mut child, theme::DANGER_TEXT, &danger_text, "");
                     } else if needs_ack {
-                        ui.add_space(10.0);
-                        widgets::banner(
-                            ui,
-                            theme::WARN,
-                            rr.risk_statement.as_deref().unwrap_or(""),
-                            "",
-                        );
-                        ui.add_space(8.0);
-                        widgets::ack_row(
-                            ui,
-                            &mut self.custom_ack,
-                            "I understand the risks and want to apply this corridor.",
-                        );
-                    } else if !rr.gate_pass_note.is_empty() {
-                        ui.add_space(10.0);
+                        widgets::banner(&mut child, theme::WARN, &warn_text, "");
+                        child.add_space(8.0);
+                        widgets::ack_row(&mut child, &mut self.custom_ack, ack_text);
+                    } else if !calm_text.is_empty() {
                         // Same box, same type scale as the danger and warn
                         // classes (owner's observation, 2027-01-01): the
                         // calm line is a banner like the others, tinted OK,
                         // so switching class never reshapes the layout.
-                        widgets::banner(ui, theme::OK, &rr.gate_pass_note, "");
+                        widgets::banner(&mut child, theme::OK, &calm_text, "");
                     }
                 }
                 ui.add_space(14.0);
@@ -622,6 +668,50 @@ impl crate::CorridorApp {
                     );
                 }
             });
+    }
+
+    /// Height of the reserved banner slot (D13, 2027-01-02): the tallest of
+    /// the three banner classes' natural heights at the current width, plus
+    /// the acknowledgement row when the warning class needs it. Measured with
+    /// Painter::layout (no drawing), so the Apply row below the slot never
+    /// moves when the class switches (owner's decision, 2027-01-02).
+    fn banner_slot_height(
+        ui: &mut egui::Ui,
+        danger: &str,
+        warn: &str,
+        calm: &str,
+        ack: &str,
+        needs_ack: bool,
+    ) -> f32 {
+        let w = ui.available_width();
+        // The banner's text wraps inside its frame: 16+16 of margin, a 12 px
+        // dot, and a 10 px gap before the text. The horizontal row is at
+        // least 20 px tall (the right slot), and the frame adds 12+12.
+        let banner_w = (w - 54.0).max(1.0);
+        let banner_h = |text: &str| {
+            let g = ui.painter().layout(
+                text.to_string(),
+                egui::FontId::new(theme::BODY, egui::FontFamily::Proportional),
+                theme::TEXT,
+                banner_w,
+            );
+            g.rect.height().max(20.0) + 24.0
+        };
+        let mut slot = banner_h(danger).max(banner_h(calm));
+        if needs_ack {
+            // The acknowledgement row: an 18 px box plus 10+10 of margin,
+            // its label wrapping inside 12+12 of margin, the box, and a
+            // 10 px gap.
+            let g = ui.painter().layout(
+                ack.to_string(),
+                egui::FontId::new(theme::HINT, egui::FontFamily::Proportional),
+                theme::TEXT,
+                (w - 52.0).max(1.0),
+            );
+            let ack_h = g.rect.height().max(18.0) + 20.0;
+            slot = slot.max(banner_h(warn) + 8.0 + ack_h);
+        }
+        slot
     }
 
     /// Fill the held slider values and the inherited KV mode from a preset.

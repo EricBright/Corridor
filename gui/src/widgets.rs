@@ -434,3 +434,73 @@ pub fn banner(ui: &mut egui::Ui, tint: Color32, text: &str, right: &str) {
             });
         });
 }
+
+/// The always-present explanation slot (D13, 2027-01-02): one collapsed row
+/// in every state, a per-state header, and a belly that expands on click.
+/// Collapsed it is a single line, so the card's height never depends on which
+/// state is showing; expansion is user-initiated, so growing is graceful
+/// rather than a jump. The belly draws whatever prose it is given, verbatim:
+/// the caller owns the wording (CLI-owned for the resolve states, static
+/// guide text for the safe state), and this widget draws.
+pub fn expander(ui: &mut egui::Ui, id: &str, header: &str, body: &str, open: &mut bool) {
+    let frame = egui::Frame::default()
+        .fill(theme::SURFACE2)
+        .stroke(egui::Stroke::new(1.0, theme::LINE))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin {
+            left: 12,
+            right: 12,
+            top: 8,
+            bottom: 8,
+        });
+    let ir = frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(if *open { "▾" } else { "▸" })
+                    .size(theme::HINT)
+                    .color(theme::MUTED),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(header)
+                    .size(theme::HINT)
+                    .color(theme::TEXT),
+            );
+        });
+    });
+    // The whole row is the click target, the same pattern ack_row uses.
+    let resp = ui.interact(
+        ir.response.rect,
+        ui.make_persistent_id(("expander", id)),
+        egui::Sense::click(),
+    );
+    if resp.clicked() {
+        *open = !*open;
+    }
+    if *open && !body.is_empty() {
+        ui.add_space(6.0);
+        // A faint accent tint keeps the belly distinct from the alarm banners
+        // (amber and red) while staying calmer than they are: this is an
+        // explanation, not a warning (owner's mockup review, 2027-01-02).
+        egui::Frame::default()
+            .fill(blend(theme::ACCENT, theme::BG, 0.06))
+            .stroke(egui::Stroke::new(
+                1.0,
+                blend(theme::ACCENT, theme::BG, 0.25),
+            ))
+            .corner_radius(8.0)
+            .inner_margin(egui::Margin {
+                left: 12,
+                right: 12,
+                top: 10,
+                bottom: 10,
+            })
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new(body)
+                        .size(theme::HINT)
+                        .color(theme::MUTED),
+                );
+            });
+    }
+}

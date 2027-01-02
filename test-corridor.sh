@@ -695,7 +695,9 @@ jchk "capability: contract keys additive" \
 # modal verbs, the matching classification, and the slider ranges are asserted
 # here at the CLI where they live. The wall in this tree is 262144 (section 6b
 # raised it and nothing later lowers it), which is what makes the window-above-
-# wall leg assertable.
+# wall case assertable as a readout and a note rather than a gate leg (D13,
+# 2027-01-02): applying is the action that raises the wall, so the wall is not
+# a gate leg.
 runj resolve 262144 0.75 32768 --json
 jchk "resolve: schema"                  "d['schema']"                       "corridor-resolve/v1"
 jchk "resolve: trigger"                 "d['trigger']"                      "196608"
@@ -707,14 +709,20 @@ jchk "resolve: matching preset"         "d['matching_preset']"              "256
 jchk "resolve: knobs inherit the preset" "d['inherited']['margin_floor']"   "16384"
 jchk "resolve: ranges carry steps"      "d['ranges']['window']['step']"     "131072"
 jchk "resolve: cycle is a K figure"     "d['cycle_estimate'].endswith('K')" "True"
+jchk "resolve: wall note empty at zero margin" "d['wall_note']"              ""
 runj resolve 196608 0.7 32768 --json
 jchk "resolve: custom matches no preset" "d['matching_preset']"             "None"
 runj resolve 262144 0.9 65536 --json
 jchk "resolve: gate violation fails"    "d['gate_ok']"                      "False"
 jchk "resolve: blunt modal verb"        "d['gate_reasons'][0].startswith('Will fail')" "True"
 runj resolve 524288 0.75 32768 --json
-jchk "resolve: window above wall fails" "d['gate_ok']"                      "False"
-jchk "resolve: wall fact stays plain"   "d['gate_reasons'][0].startswith('The engine wall')" "True"
+jchk "resolve: window above wall passes the gate" "d['gate_ok']"              "True"
+jchk "resolve: wall margin is a negative readout" "d['margin_under_wall']"    "-262144"
+jchk "resolve: wall note names the window in K" "d['wall_note'].startswith('You are asking for a 512K-token window')" "True"
+jchk "resolve: wall note names the wall in K" "'can currently hold only 256K tokens' in d['wall_note']" "True"
+jchk "resolve: experimental risk class" "d['risk_class']"                     "experimental"
+jchk "resolve: experimental needs confirmation" "d['risk_confirm_required']"  "True"
+jchk "resolve: matched risk reports experimental" "d['matched_risk']"         "experimental"
 runj resolve 262144 0.75 32768 --kv fp16 --json
 jchk "resolve: fp16 risk class"         "d['risk_class']"                   "experimental-kv"
 jchk "resolve: fp16 needs confirmation" "d['risk_confirm_required']"        "True"
@@ -730,6 +738,8 @@ runj resolve 262144 0.75 32768
 agrep "resolve: human branch prints readouts" "margin left" "$OUT"
 runj resolve 262144 0.9 65536
 agrep "resolve: human branch is blunt" "Will fail" "$OUT"
+runj resolve 524288 0.75 32768
+agrep "resolve: human branch carries the wall note" "deadlocks with no automatic way out" "$OUT"
 t "resolve exits 1 on gate violation" 1 resolve 262144 0.9 65536
 t "resolve exits 0 when the gate passes" 0 resolve 262144 0.75 32768
 runj list --json

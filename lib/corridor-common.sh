@@ -99,6 +99,18 @@ cycle_estimate() {
   }'
 }
 
+# fmt_k <n> → whole-K figure for human prose. Window and wall values are
+# Strata dropdown values, whole multiples of 1024, so K here is an exact unit
+# change rather than a rounding (D13, 2027-01-02): 524288 renders as 512K and
+# 262144 as 256K, the same integers the readouts show. A value that is not a
+# whole multiple of 1024 falls back to the exact integer, so the sentence
+# never lies about a figure it did not compute. Distinct from cycle_estimate's
+# decimal K (÷1000), which is an approximation by design; this one matches the
+# slider ticks (÷1024).
+fmt_k() {
+  awk -v n="$1" 'BEGIN { if (n % 1024 == 0) printf "%dK", n / 1024; else printf "%d", n }'
+}
+
 # --- capability helpers (wave 1 of docs/plan-capability-check.md) ----------
 # Three legs, never two claims: served (one parse of the engine payload already
 # fetched, bound by model id), on disk (one awk read of the route YAML), and in

@@ -636,16 +636,16 @@ cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
 
   # Gate legs, in blunt language. Modal verbs match what the arithmetic proves:
   # "Will fail" only where the CLI owns the equation that fails, plain proven
-  # facts elsewhere (docs/STYLE.md interface prose).
+  # facts elsewhere (docs/STYLE.md interface prose). The live wall is not a
+  # gate leg (D13, 2027-01-02): applying is the action that raises the wall,
+  # so gating on the pre-apply wall would block the fix. The margin under the
+  # wall stays a readout, and a negative margin carries the wall_note below.
   local -a reasons=()
   if ! is_dropdown_value "$window"; then
     reasons+=("Will fail at apply: window $window is not one of Strata's dropdown values ($STRATA_DROPDOWN_VALUES).")
   fi
   (( margin_left >= floor )) || reasons+=("Will fail at the wall: trigger $trigger plus cap $cap leaves margin left $margin_left, below the floor $floor.")
   (( room >= minsum )) || reasons+=("Compaction cannot summarize: room above trigger $room is below the minimum summary tokens $minsum.")
-  if [[ -n "$wall" && "$wall" -lt "$window" ]]; then
-    reasons+=("The engine wall is $wall and the window is $window; margin under the wall is $(( wall - window )), which is negative.")
-  fi
   local gate_ok=1; (( ${#reasons[@]} == 0 )) || gate_ok=0
 
   local risk_class="safe" risk_confirm=0 risk_statement=""
@@ -666,9 +666,18 @@ cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
     risk_statement="FP16 KV at a $window-token window doubles the KV cache memory over the INT8 baseline."
   fi
   # An experimental profile needs the same acknowledgement apply demands, and
-  # the sentence that says so is CLI-owned like every other one.
-  if [[ "$match_risk" == "experimental" && -z "$risk_statement" ]]; then
-    risk_statement="This composition matches an experimental profile; the CLI refuses to apply it without acknowledgement."
+  # the sentence that says so is CLI-owned like every other one. The risk
+  # fields follow the classification (D13, 2027-01-02): a matched experimental
+  # profile is classified experimental and needs confirmation, so the contract
+  # never reports "safe" about a configuration apply refuses without
+  # acknowledgement. The fp16 rule above keeps its more specific class when
+  # both fire.
+  if [[ "$match_risk" == "experimental" ]]; then
+    risk_confirm=1
+    if [[ "$risk_class" == "safe" ]]; then risk_class="experimental"; fi
+    if [[ -z "$risk_statement" ]]; then
+      risk_statement="This composition matches an experimental profile; the CLI refuses to apply it without acknowledgement."
+    fi
   fi
   # The sentences the custom card displays verbatim: why Apply is or is not
   # actionable, the calm gate-pass line, why Save is disabled this wave, and
@@ -687,6 +696,16 @@ cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
   save_note="Saving a preset needs the provider and model identity this card does not hold, so the button stays disabled until a later wave wires it."
   card_note="Readouts and risk come from the CLI's resolve for these slider values; this card draws no arithmetic. KV mode is $kv_mode; a composition inherits it from the last preset it matched, or from the facts defaults when none matched."
 
+  # The wall note (D13, 2027-01-02): the one explanation the custom card owes
+  # a reader who sees a negative margin under the wall. Empty when the margin
+  # is zero or positive, or the wall is unknown. Every word and figure is
+  # CLI-owned (D1); the two window figures are whole-K because every window
+  # value is a whole multiple of 1024, so K is exact rather than a rounding.
+  local wall_note=""
+  if [[ -n "$wall" && "$wall" -lt "$window" ]]; then
+    wall_note="You are asking for a $(fmt_k "$window")-token window, but the engine, the model server Strata runs, can currently hold only $(fmt_k "$wall") tokens. If you apply it anyway, the assistant is left believing it has more room than the engine actually has. The conversation grows past what the engine can hold and chokes at its real ceiling. The rescue summary that compaction would send also goes to that same choked engine, so your session deadlocks with no automatic way out. Two settings must agree before this window is safe: the engine's room, in Strata's context-window dropdown, and the window your assistant believes it has, in Cherry Studio's provider config or DSH's own config. Corridor's apply walks you through the exact steps. Or choose a window the engine can already hold, and change nothing. Do not start a conversation at this window until the two agree."
+  fi
+
   if (( json )); then
     python3 -c '
 import json, sys
@@ -702,7 +721,7 @@ out = {
     "input_ceiling": int(a[8]),
     "cycle_estimate": a[10],
     "gate_ok": bool(int(a[11])),
-    "gate_reasons": a[39:],
+    "gate_reasons": a[40:],
     "risk_class": a[12],
     "risk_confirm_required": bool(int(a[13])),
     "risk_statement": a[14] or None,
@@ -715,6 +734,7 @@ out = {
     "gate_pass_note": a[35],
     "save_note": a[36],
     "card_note": a[37],
+    "wall_note": a[39],
     "inherited": {"headroom": int(a[15]), "min_summary_tokens": int(a[16]),
                   "margin_floor": int(a[17]), "retain_ratio": float(a[18]),
                   "retain_tail": a[19] == "true"},
@@ -737,6 +757,7 @@ print(json.dumps(out))
       "$RESOLVE_RATIO_TICK_2" "$RESOLVE_RATIO_TICK_2_LABEL" \
       "$match_risk" "$apply_note" "$gate_pass_note" "$save_note" "$card_note" \
       "$choices_json" \
+      "$wall_note" \
       ${reasons[@]+"${reasons[@]}"}
   else
     printf '%s\n' "resolve window=$window ratio=$ratio cap=$cap (kv $kv_mode, inherited from ${match_name:-facts defaults})"
@@ -759,6 +780,9 @@ print(json.dumps(out))
     done
     if [[ -n "$risk_statement" ]]; then
       printf '  %s%s%s\n' "$C_YEL" "$risk_statement" "$C_RST"
+    fi
+    if [[ -n "$wall_note" ]]; then
+      printf '\n  %s%s%s\n' "$C_YEL" "$wall_note" "$C_RST"
     fi
   fi
   (( gate_ok )) || return 1
