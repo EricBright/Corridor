@@ -1,4 +1,4 @@
-# Plan: model-capability misalignment check (wave 1, draft v4, uncommitted pending owner sign-off)
+# Plan: model-capability misalignment check (wave 1, draft v4; adopted and shipped in commit 54049eb, 2027-01-01; retained as the planning record)
 
 Supersedes the chat drafts v2 and v3. Incorporates the independent adversarial review of 2027-01-01 (MiMo, via the owner) and four read-only verifications run the same day: the session-log header carries no modality list; `patchReload` appears nowhere in the DSH install; the CLI's existing test seams (`CORRIDOR_MODELS_JSON`, patch-file path fact) exist; and the binding keys mismatch verbatim on the shipped config.
 

@@ -100,6 +100,8 @@ Backups of every touched file land in `logs/backups/<timestamp>/` (gitignored). 
 | docs/packaging.md | Operator | on-demand | shipping a build to a real desktop | AppImage recipe: AppDir layout, `appimagetool`, the `dist/` triple (AppImage + `.sha256` + `.zsync`), verification |
 | docs/STYLE.md | Maintainer | on-demand | writing or rewrapping prose in this repo | the prose conventions: flowing text, no hard wrapping, em dashes sparingly and never in the README |
 | gui/ | Maintainer | on-demand | resuming GUI work | Corridor GUI: eframe 0.37, built + D2-vetted; `gui/cargo.sh` cargo-home resolver (DECISIONS.md D2) |
+| AGENTS.md | Maintainer | always | starting any session in this repo | agent guidance: gates, the frozen-suite and contract rules, the baseline policy |
+| docs/plan-capability-check.md | Domain expert | on-demand | asking how the capability check was planned | the wave-1 planning record, adopted and shipped in commit 54049eb |
 
 ## Authorship
 
