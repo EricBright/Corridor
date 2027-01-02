@@ -43,11 +43,90 @@ pub(crate) struct ProfileInfo {
     #[serde(default)]
     pub(crate) cadence: String,
     pub(crate) gate_ok: bool,
+    // Additive in wave 2: the custom card fills its sliders and its KV
+    // inheritance from these, so the classification and the pill names stay
+    // CLI-owned (D1). An older CLI without them leaves the defaults.
+    #[serde(default)]
+    pub(crate) ratio: Option<f64>,
+    #[serde(default)]
+    pub(crate) pill_label: String,
+    #[serde(default)]
+    pub(crate) kv: String,
 }
 
 #[derive(Deserialize, Clone, Default)]
 pub(crate) struct ListJson {
     pub(crate) profiles: Vec<ProfileInfo>,
+}
+
+/// The corridor-resolve/v1 payload behind the custom corridor card. Only the
+/// fields the card reads are declared: the contract is additive, so
+/// undeclared keys are ignored, never missed. Every value here is verbatim
+/// CLI output; the card draws no arithmetic (D1).
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct ResolveJson {
+    #[serde(default)]
+    pub(crate) matching_preset: Option<String>,
+    #[serde(default)]
+    pub(crate) trigger: Option<u64>,
+    #[serde(default)]
+    pub(crate) margin_under_wall: Option<i64>,
+    #[serde(default)]
+    pub(crate) input_ceiling: Option<i64>,
+    #[serde(default)]
+    pub(crate) cycle_estimate: String,
+    #[serde(default)]
+    pub(crate) gate_ok: bool,
+    #[serde(default)]
+    pub(crate) gate_reasons: Vec<String>,
+    #[serde(default)]
+    pub(crate) risk_confirm_required: bool,
+    #[serde(default)]
+    pub(crate) risk_statement: Option<String>,
+    #[serde(default)]
+    pub(crate) matched_risk: String,
+    #[serde(default)]
+    pub(crate) apply_note: String,
+    #[serde(default)]
+    pub(crate) gate_pass_note: String,
+    #[serde(default)]
+    pub(crate) save_note: String,
+    #[serde(default)]
+    pub(crate) card_note: String,
+    #[serde(default)]
+    pub(crate) named_ticks: Vec<NamedTick>,
+    #[serde(default)]
+    pub(crate) ranges: ResolveRanges,
+}
+
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct ResolveRanges {
+    #[serde(default)]
+    pub(crate) window: RangeSpec,
+    #[serde(default)]
+    pub(crate) ratio: RangeSpec,
+    #[serde(default)]
+    pub(crate) cap: RangeSpec,
+}
+
+/// One slider's declared grid: the CLI's facts, displayed and snapped to,
+/// never recomputed here (D1).
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct RangeSpec {
+    #[serde(default)]
+    pub(crate) min: f64,
+    #[serde(default)]
+    pub(crate) max: f64,
+    #[serde(default)]
+    pub(crate) step: f64,
+}
+
+#[derive(Deserialize, Clone, Default)]
+pub(crate) struct NamedTick {
+    #[serde(default)]
+    pub(crate) at: f64,
+    #[serde(default)]
+    pub(crate) label: String,
 }
 
 /// The active profile block inside `status --json`. Only the margin the CLI
@@ -105,6 +184,8 @@ pub(crate) struct StatusJson {
     pub(crate) capability_warnings: Vec<CapabilityWarning>,
     #[serde(default)]
     pub(crate) capability_in_effect: String,
+    #[serde(default)]
+    pub(crate) capability_in_effect_state: String,
 }
 
 // ---------------------------------------------------------------- CLI plumbing
@@ -194,6 +275,23 @@ pub(crate) fn fmt_window(n: u64) -> String {
     format!("{} ({:?}K)", fmt_tokens(n), k)
 }
 
+/// Signed thousands-separated formatting for readouts that can go negative
+/// (margin under the wall, input ceiling): the sign is data, not decoration.
+pub(crate) fn fmt_signed(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
+    if n < 0 {
+        out.push('-');
+    }
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Plain-language fix hints for the drift reasons the CLI reports.
 pub(crate) fn drift_fix_hint(reason: &str) -> &'static str {
     if reason.contains("patch ratio") {
@@ -259,6 +357,20 @@ pub(crate) struct CorridorApp {
     /// the save messages can say "already saved" when that is the truth
     /// instead of inviting a first-time paste.
     pub(crate) api_key_present: bool,
+    /// The custom corridor card (wave 2): the three held slider values, the
+    /// KV mode inherited from the last preset clicked (empty until one is,
+    /// in which case the CLI falls back to its facts default), the last
+    /// resolve payload, the card-local risk acknowledgement, whether the card
+    /// has ever been shown (the first view fills from the selected corridor
+    /// and resolves once), and the resolve error line.
+    pub(crate) custom_window: f64,
+    pub(crate) custom_ratio: f64,
+    pub(crate) custom_cap: f64,
+    pub(crate) custom_kv: String,
+    pub(crate) custom_resolve: Option<ResolveJson>,
+    pub(crate) custom_ack: bool,
+    pub(crate) custom_loaded: bool,
+    pub(crate) custom_err: String,
 
     pub(crate) last_label: String,
     pub(crate) last_output: String,
@@ -306,6 +418,14 @@ impl CorridorApp {
             api_key_status: String::new(),
             api_key_loaded: false,
             api_key_present: false,
+            custom_window: 0.0,
+            custom_ratio: 0.0,
+            custom_cap: 0.0,
+            custom_kv: String::new(),
+            custom_resolve: None,
+            custom_ack: false,
+            custom_loaded: false,
+            custom_err: String::new(),
             last_label: String::new(),
             last_output: String::new(),
             recent: Vec::new(),
@@ -450,6 +570,19 @@ impl CorridorApp {
                     Ok(l) => self.list = l,
                     Err(e) => self.status_err = format!("could not parse list JSON: {e}"),
                 },
+                // The custom card's single resolve call: one payload per
+                // slider release, parsed into the card's state.
+                _ if label.starts_with("resolve") => {
+                    match serde_json::from_str::<ResolveJson>(&out.stdout) {
+                        Ok(r) => {
+                            self.custom_resolve = Some(r);
+                            self.custom_err.clear();
+                        }
+                        Err(e) => {
+                            self.custom_err = format!("resolve did not return a payload: {e}");
+                        }
+                    }
+                }
                 _ if label.starts_with("dry-run") => {
                     self.dry_run_out = out.stdout;
                 }

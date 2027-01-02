@@ -651,6 +651,7 @@ runj_env() { # runj_env <patch> <payload> <args...>: both legs overridden for on
 }
 runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor --json
 jchk "capability: match state"     "d['capability_state']"    "match"
+jchk "capability: in-effect token is CLI-owned" "d['capability_in_effect_state']" "Unknown"
 jchk "capability: match class"     "d['capability_class']"    "match"
 jchk "capability: match served"    "d['capability_served']"   "['text', 'image']"
 jchk "capability: match declared"  "d['capability_declared']" "['text', 'image']"
@@ -683,10 +684,53 @@ agrep "capability: narrower human line names the fix" "restart DSH" "$OUT"
 runj_env "$ROOT/patch-match" "$ROOT/payload-text" status 256k-corridor
 agrep "capability: wider human line points at the RUNBOOK" "RUNBOOK" "$OUT"
 runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor
-agrep "capability: standing in-effect row always present" "not logged by DSH" "$OUT"
+agrep "capability: standing in-effect row always present" "does not log the modality list" "$OUT"
 runj_env "$ROOT/patch-match" "$ROOT/payload-match" status 256k-corridor --json
 jchk "capability: contract keys additive" \
-  "{'capability_state','capability_class','capability_served','capability_declared','capability_warnings','capability_in_effect'} <= set(d.keys())" "True"
+  "{'capability_state','capability_class','capability_served','capability_declared','capability_warnings','capability_in_effect','capability_in_effect_state'} <= set(d.keys())" "True"
+
+# ---------------------------------------------------------------- 15. resolve: the corridor-resolve/v1 contract (wave 2, 2027-01-01)
+# Pure arithmetic over a hypothetical composition; the GUI draws every number
+# on its custom card from this output, so the math, the gate legs, the blunt
+# modal verbs, the matching classification, and the slider ranges are asserted
+# here at the CLI where they live. The wall in this tree is 262144 (section 6b
+# raised it and nothing later lowers it), which is what makes the window-above-
+# wall leg assertable.
+runj resolve 262144 0.75 32768 --json
+jchk "resolve: schema"                  "d['schema']"                       "corridor-resolve/v1"
+jchk "resolve: trigger"                 "d['trigger']"                      "196608"
+jchk "resolve: room"                    "d['room']"                         "65536"
+jchk "resolve: margin left"             "d['margin_left']"                  "32768"
+jchk "resolve: input ceiling"           "d['input_ceiling']"                "212992"
+jchk "resolve: gate passes"             "d['gate_ok']"                      "True"
+jchk "resolve: matching preset"         "d['matching_preset']"              "256k-corridor"
+jchk "resolve: knobs inherit the preset" "d['inherited']['margin_floor']"   "16384"
+jchk "resolve: ranges carry steps"      "d['ranges']['window']['step']"     "131072"
+jchk "resolve: cycle is a K figure"     "d['cycle_estimate'].endswith('K')" "True"
+runj resolve 196608 0.7 32768 --json
+jchk "resolve: custom matches no preset" "d['matching_preset']"             "None"
+runj resolve 262144 0.9 65536 --json
+jchk "resolve: gate violation fails"    "d['gate_ok']"                      "False"
+jchk "resolve: blunt modal verb"        "d['gate_reasons'][0].startswith('Will fail')" "True"
+runj resolve 524288 0.75 32768 --json
+jchk "resolve: window above wall fails" "d['gate_ok']"                      "False"
+jchk "resolve: wall fact stays plain"   "d['gate_reasons'][0].startswith('The engine wall')" "True"
+runj resolve 262144 0.75 32768 --kv fp16 --json
+jchk "resolve: fp16 risk class"         "d['risk_class']"                   "experimental-kv"
+jchk "resolve: fp16 needs confirmation" "d['risk_confirm_required']"        "True"
+jchk "resolve: risk statement is a sentence" "d['risk_statement'].endswith('.')" "True"
+jchk "resolve: named ticks come from facts" "len(d['named_ticks'])" "2"
+jchk "resolve: matched risk is CLI-owned" "d['matched_risk']" "safe"
+jchk "resolve: apply note is a sentence" "d['apply_note'].startswith('Apply corridor runs')" "True"
+jchk "resolve: card note names the kv mode" "d['card_note'].startswith('Readouts and risk')" "True"
+runj resolve 262144 0.75 32768
+agrep "resolve: human branch prints readouts" "margin left" "$OUT"
+runj resolve 262144 0.9 65536
+agrep "resolve: human branch is blunt" "Will fail" "$OUT"
+t "resolve exits 1 on gate violation" 1 resolve 262144 0.9 65536
+t "resolve exits 0 when the gate passes" 0 resolve 262144 0.75 32768
+runj list --json
+jchk "list: contract keys additive" "{'ratio','pill_label','kv'} <= set(d['profiles'][0].keys())" "True"
 
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"

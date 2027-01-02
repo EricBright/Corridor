@@ -157,8 +157,18 @@ impl crate::CorridorApp {
                 } else {
                     s.capability_declared.join(", ")
                 };
-                let in_effect: &str = if s.capability_in_effect.is_empty() {
-                    "unknown"
+                // Placement B, signed by the owner 2027-01-01: the value slot
+                // carries the CLI-owned status token and the hint slot carries
+                // the CLI-owned explanation as full sentences. The fallbacks
+                // fire only for an older CLI without the keys, never for a
+                // live one, so the GUI still composes no fact of its own.
+                let in_effect_token: &str = if s.capability_in_effect_state.is_empty() {
+                    "Unknown"
+                } else {
+                    &s.capability_in_effect_state
+                };
+                let in_effect_note: &str = if s.capability_in_effect.is_empty() {
+                    "The harness does not log the modality list it applied."
                 } else {
                     &s.capability_in_effect
                 };
@@ -182,10 +192,10 @@ impl crate::CorridorApp {
                     widgets::setting_row(
                         ui,
                         "In effect",
-                        "What the running harness actually holds",
-                        in_effect,
+                        in_effect_note,
+                        in_effect_token,
                         theme::MUTED,
-                        false,
+                        true,
                     );
                 });
                 ui.add_space(4.0);

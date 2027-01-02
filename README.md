@@ -37,6 +37,7 @@ bash strata-dsh-corridor.sh status 256k-corridor
 |---|---|
 | `list [--json]` | profiles + gate math + quality notes + compaction-cadence estimate |
 | `status [profile] [--json] [--show-binding]` | live verdict: engine wall (`:47831`), DSH believed window (session log), output cap, compaction ratio in the patch, KV mode + KV quality, engine warnings, and the model-capability check (what the engine reports vs what the DSH route declares on disk); `--show-binding` prints which route bound to the engine and why |
+| `resolve <window> <ratio> <cap> [--kv mode] [--json]` | pure arithmetic for a hypothetical composition: trigger, room, margins, input ceiling, cycle estimate, gate legs, risk class, matching preset, and the slider ranges the GUI draws from; exits 1 when the gate fails; writes nothing |
 | `apply <profile> [flags]` | write compaction policy + Strata instance context/KV, verify both sides |
 | `revert [--to tag]` | restore a baseline (default `pristine`, else shipped known-good) |
 | `snapshot [tag]` | capture current patch + instance files under `baseline/<tag>/`; the git step warns by design when `baseline/` is ignored (DECISIONS D8) |
@@ -44,7 +45,7 @@ bash strata-dsh-corridor.sh status 256k-corridor
 
 Flags for `apply`/`revert`: `--dry-run` (plan only), `--verify-only` (never write Strata files), `--skip-poll` (don't wait for the reload), `--i-know-risks` (unlock experimental profiles and FP16 KV at ≥256K).
 
-`--json` emits the machine-readable contract the GUI consumes: `corridor-list/v1` and `corridor-status/v1` (schemas asserted by the test suite; `status --json` exits 1 on DRIFT). Wave 1 added additive capability keys to the status schema (`capability_state`, `capability_class`, `capability_served`, `capability_declared`, `capability_warnings`, `capability_in_effect`); the contract stays additive-only, and the capability state never changes the verdict or the exit code.
+`--json` emits the machine-readable contract the GUI consumes: `corridor-list/v1`, `corridor-status/v1`, and `corridor-resolve/v1` (schemas asserted by the test suite; `status --json` exits 1 on DRIFT). Wave 1 added additive capability keys to the status schema (`capability_state`, `capability_class`, `capability_served`, `capability_declared`, `capability_warnings`, `capability_in_effect`); the contract stays additive-only, and the capability state never changes the verdict or the exit code.
 
 ## Profiles
 

@@ -36,8 +36,8 @@ source "$CORRIDOR_DIR/lib/corridor-common.sh"
 FACTS_DIR="${CORRIDOR_FACTS_DIR:-$CORRIDOR_DIR/facts}"
 USER_OVERRIDES="${CORRIDOR_USER_OVERRIDES:-${XDG_CONFIG_HOME:-$HOME/.config}/strata-dsh-corridor/user-overrides.env}"
 
-# Layer 1: facts (repo-shipped defaults). Both files are required: the toolkit refuses rather than guessing when a fact is missing.
-for _ff in environment.env models.env dsh-defaults.env; do
+# Layer 1: facts (repo-shipped defaults). Every file is required: the toolkit refuses rather than guessing when a fact is missing.
+for _ff in environment.env models.env dsh-defaults.env corridor-knobs.env; do
   [[ -f "$FACTS_DIR/$_ff" ]] || c_die "facts/$_ff not found — the toolkit cannot run without its facts layer"
 done
 # shellcheck source=/dev/null
@@ -46,12 +46,22 @@ source "$FACTS_DIR/environment.env"
 source "$FACTS_DIR/models.env"
 # shellcheck source=/dev/null
 source "$FACTS_DIR/dsh-defaults.env"
+# shellcheck source=/dev/null
+source "$FACTS_DIR/corridor-knobs.env"
 # Every variable the code consumes must be present after sourcing (overrides can only add or replace, never unset, so checking here covers the whole chain).
 for _v in MODELS_URL STRATA_INSTALL DSH_HOME STRATA_DATA ENGINE_LOG_PATTERN \
-          SESSION_LOG_PATTERNS ENGINE_WARN_PATTERN WATCH_PATTERN STRATA_DROPDOWN_VALUES \
-          SIGNATURE_2090_FATAL SIGNATURE_2090_INFO \
-          KV_QUALITY_AUTOMATIC KV_QUALITY_INT8 KV_QUALITY_FP16 KV_QUALITY_FP8 \
-          KV_QUALITY_K8V4 KV_QUALITY_Q4 DSH_DEFAULT_INPUT; do
+           SESSION_LOG_PATTERNS ENGINE_WARN_PATTERN WATCH_PATTERN STRATA_DROPDOWN_VALUES \
+           SIGNATURE_2090_FATAL SIGNATURE_2090_INFO \
+           KV_QUALITY_AUTOMATIC KV_QUALITY_INT8 KV_QUALITY_FP16 KV_QUALITY_FP8 \
+           KV_QUALITY_K8V4 KV_QUALITY_Q4 DSH_DEFAULT_INPUT \
+           RESOLVE_WINDOW_MIN RESOLVE_WINDOW_MAX RESOLVE_WINDOW_STEP \
+           RESOLVE_RATIO_MIN RESOLVE_RATIO_MAX RESOLVE_RATIO_STEP \
+           RESOLVE_CAP_MIN RESOLVE_CAP_MAX RESOLVE_CAP_STEP \
+           RESOLVE_DEFAULT_HEADROOM RESOLVE_DEFAULT_MINSUM RESOLVE_DEFAULT_MARGIN_FLOOR \
+           RESOLVE_DEFAULT_RETAIN_RATIO RESOLVE_DEFAULT_RETAIN_TAIL RESOLVE_DEFAULT_KV \
+           RESOLVE_RATIO_TICK_1 RESOLVE_RATIO_TICK_1_LABEL \
+           RESOLVE_RATIO_TICK_2 RESOLVE_RATIO_TICK_2_LABEL \
+           FP16_RISK_WINDOW_MIN; do
   [[ -n "${!_v:-}" ]] || c_die "facts layer missing required variable: $_v"
 done
 unset _ff _v
@@ -305,11 +315,16 @@ cmd_list() {
       if (( json )); then
         [[ $first -eq 0 ]] && profiles_json+=","
         first=0
-        profiles_json+=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","kv_quality":"%s","gate_ok":true}' \
+        # ratio, pill_label, and kv are additive (wave 2): the GUI's custom
+        # card fills its sliders and its KV inheritance from these, so the
+        # classification and the pill names stay CLI-owned (D1).
+        local pill="${PF_NAME#*-}"; pill="${pill^}"
+        profiles_json+=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","kv_quality":"%s","gate_ok":true,"ratio":%s,"pill_label":"%s","kv":"%s"}' \
           "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$ROOM" "$PF_RISK" \
           "${PF_QUALITY//\"/\\\"}" \
           "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
-          "$(kv_quality_text "$PF_KV")")
+          "$(kv_quality_text "$PF_KV")" \
+          "$PF_RATIO" "$pill" "$PF_KV")
       else
         printf '  %-24s %10s %10s %10s %9s  %s\n' "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$PF_RISK"
         [[ -n "$PF_QUALITY" ]] && printf '      %squality:%s  %s\n' "$C_DIM" "$C_RST" "$PF_QUALITY"
@@ -365,6 +380,12 @@ cmd_status() { # cmd_status [profile] [--json]
   local cap_bound cap_class="" cap_sev="" cap_action="" cap_warn_json="[]"
   local cap_served_json="[]" cap_declared_json="[]" cap_state
   local -a cap_served_arr=() cap_declared_arr=() cap_default_arr=()
+  # The in-effect leg is never claimed, and the sentence that says so is a full
+  # sentence on purpose: the owner signed the interface-prose rule on 2027-01-01
+  # (docs/STYLE.md), so explanation-class text carries capital, clauses, and a
+  # terminal period, and the value slot next to it carries a CLI-owned token.
+  local cap_in_effect="DSH does not log the modality list it applied. Route edits take effect only when the harness starts."
+  local cap_in_effect_state="Unknown"
   cap_bound="$(cap_bound_id)"
   cap_served_parse "$cap_bound" "$mj"
   cap_declared_parse "$(cap_norm_base "$MODELS_URL")" "$cap_bound"
@@ -406,13 +427,13 @@ cmd_status() { # cmd_status [profile] [--json]
     match) ;;
     narrower)
       cap_sev=prominent
-      cap_action="the route declares fewer modalities than the engine reports, so image attachments are refused by DSH before they send. Add the missing modality to the route input list in $PATCH_FILE, then restart DSH (restarting Cherry Studio restarts DSH)." ;;
+      cap_action="The route declares fewer modalities than the engine reports, so image attachments are refused by DSH before they send. Add the missing modality to the route input list in $PATCH_FILE, then restart DSH (restarting Cherry Studio restarts DSH)." ;;
     wider)
       cap_sev=warning
-      cap_action="the route declares a modality the engine does not report, so DSH accepts the attachment and the engine rejects it. Remove it from the route input list or accept the failure; see docs/RUNBOOK.md, capability section." ;;
+      cap_action="The route declares a modality the engine does not report, so DSH accepts the attachment and the engine rejects it. Remove it from the route input list or accept the failure; see docs/RUNBOOK.md, capability section." ;;
     *)
       cap_sev=info
-      cap_action="the comparison could not be made (class $cap_class); --show-binding prints the binding reasoning." ;;
+      cap_action="The comparison could not be made (class $cap_class); --show-binding prints the binding reasoning." ;;
   esac
   if [[ "$cap_class" != match ]]; then
     # The five fields travel over stdin, one per line, because a heredoc inside
@@ -485,11 +506,12 @@ print(json.dumps([{"class": a[0], "severity": a[1], "served": a[2].split() if a[
     local reasons_json="[]" warnings_json="[]"
     reasons_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${drift_reasons[@]+"${drift_reasons[@]}"} 2>/dev/null) || reasons_json="[]"
     warnings_json=$(python3 -c 'import sys,json; print(json.dumps(sys.argv[1:]))' ${soft_warnings[@]+"${soft_warnings[@]}"} 2>/dev/null) || warnings_json="[]"
-    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s,"engine_warning_classes":%s,"capability_state":"%s","capability_class":"%s","capability_served":%s,"capability_declared":%s,"capability_warnings":%s,"capability_in_effect":"not logged by DSH; route edits apply at harness start"}\n' \
+    printf '{"schema":"corridor-status/v1","wall":%s,"believed":%s,"max_tokens":%s,"ratio_patch":%s,"instance":"%s","kv":"%s","kv_quality":"%s","profile":%s,"verdict":"%s","drift_reasons":%s,"warnings":%s,"engine_warnings":%s,"engine_warning_classes":%s,"capability_state":"%s","capability_class":"%s","capability_served":%s,"capability_declared":%s,"capability_warnings":%s,"capability_in_effect":"%s","capability_in_effect_state":"%s"}\n' \
       "${wall:-null}" "${believed:-null}" "${maxtok:-null}" "${ratio_patch:-null}" \
       "${mid:-}" "$kv_cur" "$(kv_quality_text "$kv_cur")" "$prof_json" \
       "$verdict" "$reasons_json" "$warnings_json" "$warn_json" "$warn_classes" \
-      "$cap_state" "$cap_class" "$cap_served_json" "$cap_declared_json" "$cap_warn_json"
+      "$cap_state" "$cap_class" "$cap_served_json" "$cap_declared_json" "$cap_warn_json" \
+      "$cap_in_effect" "$cap_in_effect_state"
     if [[ "$verdict" == "DRIFT" ]]; then return 1; fi
     return 0
   fi
@@ -537,7 +559,7 @@ print(json.dumps([{"class": a[0], "severity": a[1], "served": a[2].split() if a[
   printf '\n  %smodel capabilities%s\n' "$C_DIM" "$C_RST"
   printf '    engine reports: %s\n' "${CAP_SERVED_LIST:-${CAP_SERVED_MODE}}"
   printf '    on disk:        %s\n' "${CAP_DECLARED_LIST:-${CAP_DECLARED_MODE}}"
-  printf '    in effect:      not logged by DSH; route edits apply at harness start\n'
+  printf '    in effect:      %s\n' "$cap_in_effect"
   case "$cap_class" in
     match) c_ok "route declaration matches the engine report" ;;
     # The prominent line prints to stdout, not through c_err: the capability
@@ -550,6 +572,178 @@ print(json.dumps([{"class": a[0], "severity": a[1], "served": a[2].split() if a[
   c_hr
   if (( drift )); then printf '  verdict: %sDRIFT%s — see the lines above\n' "$C_RED" "$C_RST"; return 1; fi
   printf '  verdict: %sALIGNED%s\n' "$C_GRN" "$C_RST"
+}
+
+cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
+  # Pure arithmetic over a hypothetical composition: nothing is written, the
+  # engine is probed read-only for the wall, and every number the GUI shows on
+  # its custom card comes from here (D1: the card composes no fact of its own).
+  # The gate legs mirror gate_check; the fp16 rule reads the same fact apply
+  # reads. Matching is a classification, so it is computed here and displayed,
+  # never compared in the GUI; when several profiles match the same triple the
+  # first in directory order wins, and the shipped set carries no duplicates.
+  local window="" ratio="" cap="" kv="" json=0 a
+  while [[ $# -gt 0 ]]; do
+    a="$1"; shift
+    case "$a" in
+      --kv) kv="${1:-}"; shift || true ;;
+      --json) json=1 ;;
+      -*) c_err "resolve: unknown flag '$a'"; exit 2 ;;
+      *)
+        if   [[ -z "$window" ]]; then window="$a"
+        elif [[ -z "$ratio" ]]; then ratio="$a"
+        elif [[ -z "$cap" ]]; then cap="$a"
+        else c_err "resolve: unexpected argument '$a'"; exit 2
+        fi ;;
+    esac
+  done
+  [[ -n "$window" && -n "$ratio" && -n "$cap" ]] || { c_err "usage: $0 resolve <window> <ratio> <cap> [--kv <mode>] [--json]"; exit 2; }
+  [[ "$window" =~ ^[0-9]+$ && "$cap" =~ ^[0-9]+$ ]] || { c_err "resolve: window and cap must be non-negative integers"; exit 2; }
+  awk -v r="$ratio" 'BEGIN{exit !(r>0 && r<=1)}' || { c_err "resolve: ratio $ratio outside (0,1]"; exit 2; }
+
+  # Matching preset and inherited knobs. The loop reuses load_profile, the
+  # sanctioned profile reader; a composition that matches a preset inherits
+  # that profile's knobs, otherwise the facts defaults.
+  local f match_name="" match_kv="" match_hr="" match_ms="" match_mf="" match_rr="" match_rt="" match_risk=""
+  for f in "$PROFILES_DIR"/*.env; do
+    [[ -f "$f" ]] || continue
+    load_profile "$f"
+    if [[ -z "$match_name" && "$PF_W" == "$window" && "$PF_RATIO" == "$ratio" && "$PF_MAXOUT" == "$cap" ]]; then
+      match_name="$PF_NAME"; match_kv="$PF_KV"; match_hr="$PF_HEADROOM"; match_ms="$PF_MINSUM"
+      match_mf="$PF_MARGIN"; match_rr="$PF_RETAINRATIO"; match_rt="$PF_RETAINTAIL"; match_risk="$PF_RISK"
+    fi
+  done
+  local headroom="${match_hr:-$RESOLVE_DEFAULT_HEADROOM}"
+  local minsum="${match_ms:-$RESOLVE_DEFAULT_MINSUM}"
+  local floor="${match_mf:-$RESOLVE_DEFAULT_MARGIN_FLOOR}"
+  local rr="${match_rr:-$RESOLVE_DEFAULT_RETAIN_RATIO}"
+  local rt="${match_rt:-$RESOLVE_DEFAULT_RETAIN_TAIL}"
+  local kv_mode="${kv:-${match_kv:-$RESOLVE_DEFAULT_KV}}"
+
+  local trigger room margin_left input_ceiling cycle wall=""
+  trigger=$(trigger_for "$window" "$ratio" "$headroom")
+  room=$(( window - trigger ))
+  margin_left=$(( window - trigger - cap ))
+  input_ceiling=$(( window - cap - minsum ))
+  cycle=$(cycle_estimate "$window" "$ratio" "$headroom" "$cap" "$rr" "$rt")
+  local mj; mj=$(fetch_models_json 2>/dev/null) || mj=""
+  if [[ -n "$mj" ]]; then wall=$(json_field "$mj" context_length 2>/dev/null) || wall=""; fi
+
+  # Gate legs, in blunt language. Modal verbs match what the arithmetic proves:
+  # "Will fail" only where the CLI owns the equation that fails, plain proven
+  # facts elsewhere (docs/STYLE.md interface prose).
+  local -a reasons=()
+  if ! is_dropdown_value "$window"; then
+    reasons+=("Will fail at apply: window $window is not one of Strata's dropdown values ($STRATA_DROPDOWN_VALUES).")
+  fi
+  (( margin_left >= floor )) || reasons+=("Will fail at the wall: trigger $trigger plus cap $cap leaves margin left $margin_left, below the floor $floor.")
+  (( room >= minsum )) || reasons+=("Compaction cannot summarize: room above trigger $room is below the minimum summary tokens $minsum.")
+  if [[ -n "$wall" && "$wall" -lt "$window" ]]; then
+    reasons+=("The engine wall is $wall and the window is $window; margin under the wall is $(( wall - window )), which is negative.")
+  fi
+  local gate_ok=1; (( ${#reasons[@]} == 0 )) || gate_ok=0
+
+  local risk_class="safe" risk_confirm=0 risk_statement=""
+  if [[ "$kv_mode" == "fp16" && "$window" -ge "$FP16_RISK_WINDOW_MIN" ]]; then
+    risk_class="experimental-kv"; risk_confirm=1
+    risk_statement="FP16 KV at a $window-token window doubles the KV cache memory over the INT8 baseline."
+  fi
+  # An experimental profile needs the same acknowledgement apply demands, and
+  # the sentence that says so is CLI-owned like every other one.
+  if [[ "$match_risk" == "experimental" && -z "$risk_statement" ]]; then
+    risk_statement="This composition matches an experimental profile; the CLI refuses to apply it without acknowledgement."
+  fi
+  # The sentences the custom card displays verbatim: why Apply is or is not
+  # actionable, the calm gate-pass line, why Save is disabled this wave, and
+  # the card's own explanation of where its numbers come from.
+  local apply_note="" gate_pass_note="" save_note="" card_note=""
+  if (( ! gate_ok )); then
+    apply_note="Apply is locked until the values come back inside the gate."
+  elif [[ -z "$match_name" ]]; then
+    apply_note="This composition matches no saved profile, and Corridor applies saved profiles only."
+  else
+    apply_note="Apply corridor runs the saved profile $match_name; the CLI re-checks the gate and writes a backup first."
+  fi
+  if (( gate_ok )); then
+    gate_pass_note="Gate passes at these values: the trigger, the cap, and the margin floor all fit inside the window."
+  fi
+  save_note="Saving a preset needs the provider and model identity this card does not hold, so the button stays disabled until a later wave wires it."
+  card_note="Readouts and risk come from the CLI's resolve for these slider values; this card draws no arithmetic. KV mode is $kv_mode; a composition inherits it from the last preset it matched, or from the facts defaults when none matched."
+
+  if (( json )); then
+    python3 -c '
+import json, sys
+a = sys.argv[1:]
+out = {
+    "schema": "corridor-resolve/v1",
+    "window": int(a[0]), "ratio": float(a[1]), "cap": int(a[2]),
+    "kv_mode": a[3],
+    "matching_preset": a[4] or None,
+    "trigger": int(a[5]), "room": int(a[6]), "margin_left": int(a[7]),
+    "wall": int(a[9]) if a[9] else None,
+    "margin_under_wall": (int(a[9]) - int(a[0])) if a[9] else None,
+    "input_ceiling": int(a[8]),
+    "cycle_estimate": a[10],
+    "gate_ok": bool(int(a[11])),
+    "gate_reasons": a[38:],
+    "risk_class": a[12],
+    "risk_confirm_required": bool(int(a[13])),
+    "risk_statement": a[14] or None,
+    "named_ticks": [
+        {"at": float(a[29]), "label": a[30]},
+        {"at": float(a[31]), "label": a[32]},
+    ],
+    "matched_risk": a[33],
+    "apply_note": a[34],
+    "gate_pass_note": a[35],
+    "save_note": a[36],
+    "card_note": a[37],
+    "inherited": {"headroom": int(a[15]), "min_summary_tokens": int(a[16]),
+                  "margin_floor": int(a[17]), "retain_ratio": float(a[18]),
+                  "retain_tail": a[19] == "true"},
+    "ranges": {
+        "window": {"min": int(a[20]), "max": int(a[21]), "step": int(a[22])},
+        "ratio": {"min": float(a[23]), "max": float(a[24]), "step": float(a[25])},
+        "cap": {"min": int(a[26]), "max": int(a[27]), "step": int(a[28])},
+    },
+}
+print(json.dumps(out))
+' "$window" "$ratio" "$cap" "$kv_mode" "$match_name" \
+      "$trigger" "$room" "$margin_left" "$input_ceiling" \
+      "$wall" "$cycle" "$gate_ok" "$risk_class" "$risk_confirm" "$risk_statement" \
+      "$headroom" "$minsum" "$floor" "$rr" "$rt" \
+      "$RESOLVE_WINDOW_MIN" "$RESOLVE_WINDOW_MAX" "$RESOLVE_WINDOW_STEP" \
+      "$RESOLVE_RATIO_MIN" "$RESOLVE_RATIO_MAX" "$RESOLVE_RATIO_STEP" \
+      "$RESOLVE_CAP_MIN" "$RESOLVE_CAP_MAX" "$RESOLVE_CAP_STEP" \
+      "$RESOLVE_RATIO_TICK_1" "$RESOLVE_RATIO_TICK_1_LABEL" \
+      "$RESOLVE_RATIO_TICK_2" "$RESOLVE_RATIO_TICK_2_LABEL" \
+      "$match_risk" "$apply_note" "$gate_pass_note" "$save_note" "$card_note" \
+      ${reasons[@]+"${reasons[@]}"}
+  else
+    printf '%s\n' "resolve window=$window ratio=$ratio cap=$cap (kv $kv_mode, inherited from ${match_name:-facts defaults})"
+    printf '  trigger             %s\n' "$trigger"
+    printf '  room above trigger  %s\n' "$room"
+    printf '  margin left         %s\n' "$margin_left"
+    if [[ -n "$wall" ]]; then
+      printf '  margin under wall   %s\n' "$(( wall - window ))"
+    else
+      printf '  margin under wall   unknown: the engine is unreachable, so the wall is unknown.\n'
+    fi
+    printf '  input ceiling       %s\n' "$input_ceiling"
+    printf '  estimated cycle     ~%s tokens\n' "$cycle"
+    printf '  gate                %s\n' "$( (( gate_ok )) && printf ok || printf FAIL )"
+    printf '  risk                %s\n' "$risk_class"
+    printf '  matching preset     %s\n' "${match_name:-none}"
+    local line
+    for line in ${reasons[@]+"${reasons[@]}"}; do
+      printf '  %s%s%s\n' "$C_RED" "$line" "$C_RST"
+    done
+    if [[ -n "$risk_statement" ]]; then
+      printf '  %s%s%s\n' "$C_YEL" "$risk_statement" "$C_RST"
+    fi
+  fi
+  (( gate_ok )) || return 1
+  return 0
 }
 
 cmd_apply() { # cmd_apply <profile> [--dry-run] [--verify-only] [--skip-poll] [--i-know-risks]
@@ -574,7 +768,7 @@ cmd_apply() { # cmd_apply <profile> [--dry-run] [--verify-only] [--skip-poll] [-
   if [[ "$PF_RISK" == "experimental" && $know -eq 0 ]]; then
     c_die "profile '$PF_NAME' is experimental — re-run with --i-know-risks after reading profiles/$prof.env"
   fi
-  if [[ "$PF_KV" == "fp16" && "$PF_W" -ge 262144 && $know -eq 0 ]]; then
+  if [[ "$PF_KV" == "fp16" && "$PF_W" -ge "$FP16_RISK_WINDOW_MIN" && $know -eq 0 ]]; then
     c_die "FP16 KV at W=$PF_W doubles cache memory on an already-strained card — re-run with --i-know-risks"
   fi
   [[ -f "$PATCH_FILE" ]] || c_die "patch file not found: $PATCH_FILE"
@@ -771,6 +965,12 @@ $(printf '%s' "${C_BLD}strata-dsh-corridor${C_RST}") — switch Strata↔DSH con
                                output cap, compaction ratio (+ engine warnings)
   $0 status [profile] --json  machine-readable verdict (GUI contract)
   $0 status [profile] --show-binding  print which route bound to the engine and why
+  $0 resolve <window> <ratio> <cap> [--kv mode] [--json]
+                               pure arithmetic for a hypothetical composition:
+                               trigger, room, margins, input ceiling, cycle
+                               estimate, gate legs, risk class, matching preset,
+                               and the slider ranges the GUI draws from.
+                               Exits 1 when the gate fails. Writes nothing.
   $0 apply <profile> [flags]  write compaction policy + Strata instance context,
                                verify both sides
   $0 revert [--to tag]        restore baseline (default: pristine, else shipped)
@@ -807,6 +1007,7 @@ cmd="${1:-help}"; shift || true
 case "$cmd" in
   list) cmd_list "$@" ;;
   status|doctor) cmd_status "$@" ;;
+  resolve) cmd_resolve "$@" ;;
   apply) cmd_apply "$@" ;;
   revert) cmd_revert "$@" ;;
   snapshot) cmd_snapshot "${1:-pristine}" ;;

@@ -68,6 +68,7 @@ impl crate::CorridorApp {
                 });
             });
 
+            self.custom_corridor_card(ui);
             self.dry_run_card(ui);
             self.after_apply_card(ui);
         });
@@ -315,6 +316,430 @@ impl crate::CorridorApp {
                 self.refresh_status();
                 self.refresh_list();
             }
+        });
+    }
+
+    /// The custom corridor card (wave 2, signed mockup v2): preset pills,
+    /// three sliders whose grids come from the CLI's resolve ranges, four
+    /// verbatim readouts, one blunt banner class at a time, and the apply
+    /// facade. The card composes nothing: every number and every sentence is
+    /// CLI output displayed verbatim (D1). Snapping to the declared step grid
+    /// and placing ticks are control plumbing over CLI facts, not corridor
+    /// arithmetic. Save as preset stays disabled this wave by the owner's
+    /// decision: writing a preset needs provider and model identity this
+    /// card does not hold, a named follow-up.
+    fn custom_corridor_card(&mut self, ui: &mut egui::Ui) {
+        // First view: fill from the selected corridor and resolve once, so
+        // the readouts are never empty on arrival.
+        if !self.custom_loaded {
+            self.custom_loaded = true;
+            let name = self.selected_profile.clone();
+            let fill = self
+                .list
+                .profiles
+                .iter()
+                .find(|p| name.as_deref() == Some(p.name.as_str()))
+                .cloned();
+            if let Some(p) = fill {
+                self.fill_from_profile(&p);
+            }
+            self.refresh_custom();
+        }
+        let r = self.custom_resolve.clone();
+        let needs_ack = r
+            .as_ref()
+            .map(|rr| rr.risk_confirm_required || rr.matched_risk == "experimental")
+            .unwrap_or(false);
+        egui::Frame::default()
+            .fill(theme::SURFACE)
+            .stroke(egui::Stroke::new(1.0, theme::LINE))
+            .corner_radius(10.0)
+            .inner_margin(egui::Margin::same(16))
+            .show(ui, |ui| {
+                ui.label(
+                    egui::RichText::new("CUSTOM CORRIDOR")
+                        .size(theme::CARD_HEADING)
+                        .color(theme::MUTED),
+                );
+                ui.add_space(10.0);
+                // Preset pills. The matching classification comes from
+                // resolve's matching_preset, never from a comparison here;
+                // Custom lights when the composition matches nothing.
+                ui.horizontal(|ui| {
+                    for p in self.list.profiles.clone() {
+                        let label = if p.pill_label.is_empty() {
+                            p.name.clone()
+                        } else {
+                            p.pill_label.clone()
+                        };
+                        let lit = r
+                            .as_ref()
+                            .map(|rr| rr.matching_preset.as_deref() == Some(p.name.as_str()))
+                            .unwrap_or(false);
+                        let resp =
+                            widgets::button(ui, &label, widgets::Btn::Secondary, !self.busy());
+                        if lit {
+                            ui.painter().rect_stroke(
+                                resp.rect,
+                                8.0,
+                                egui::Stroke::new(1.5, theme::ACCENT),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                        if resp.clicked() {
+                            self.fill_from_profile(&p);
+                            self.refresh_custom();
+                        }
+                        ui.add_space(8.0);
+                    }
+                    let lit = matches!(&r, Some(rr) if rr.matching_preset.is_none());
+                    let resp = widgets::button(
+                        ui,
+                        "Custom",
+                        widgets::Btn::Secondary,
+                        !self.busy() && !lit,
+                    );
+                    if lit {
+                        ui.painter().rect_stroke(
+                            resp.rect,
+                            8.0,
+                            egui::Stroke::new(1.5, theme::ACCENT),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                });
+                ui.add_space(14.0);
+                // Sliders. The value label echoes what is held; the readouts
+                // refresh on release, one resolve call, never mid-drag.
+                let named: Vec<crate::NamedTick> = r
+                    .as_ref()
+                    .map(|rr| rr.named_ticks.clone())
+                    .unwrap_or_default();
+                let spec_w = r
+                    .as_ref()
+                    .map(|rr| rr.ranges.window.clone())
+                    .unwrap_or_default();
+                let wdisp = crate::fmt_tokens(self.custom_window.round() as u64);
+                let rel = Self::slider_row_f(
+                    ui,
+                    "Context window",
+                    &mut self.custom_window,
+                    &spec_w,
+                    &[],
+                    &wdisp,
+                );
+                if rel {
+                    Self::snap_to(&mut self.custom_window, &spec_w);
+                    self.refresh_custom();
+                }
+                ui.add_space(10.0);
+                let spec_r = r
+                    .as_ref()
+                    .map(|rr| rr.ranges.ratio.clone())
+                    .unwrap_or_default();
+                let rdisp = format!("{:.2}", self.custom_ratio);
+                let rel = Self::slider_row_f(
+                    ui,
+                    "Compaction trigger ratio",
+                    &mut self.custom_ratio,
+                    &spec_r,
+                    &named,
+                    &rdisp,
+                );
+                if rel {
+                    Self::snap_to(&mut self.custom_ratio, &spec_r);
+                    self.refresh_custom();
+                }
+                ui.add_space(10.0);
+                let spec_c = r
+                    .as_ref()
+                    .map(|rr| rr.ranges.cap.clone())
+                    .unwrap_or_default();
+                let cdisp = crate::fmt_tokens(self.custom_cap.round() as u64);
+                let rel = Self::slider_row_f(
+                    ui,
+                    "Output cap per reply",
+                    &mut self.custom_cap,
+                    &spec_c,
+                    &[],
+                    &cdisp,
+                );
+                if rel {
+                    Self::snap_to(&mut self.custom_cap, &spec_c);
+                    self.refresh_custom();
+                }
+                // The readout row: four values, every one verbatim from the
+                // resolve payload. Margin under the wall wears the warning
+                // tint at zero because zero is the honest face of a
+                // composition pressed against the wall.
+                ui.add_space(14.0);
+                widgets::rule(ui);
+                ui.add_space(10.0);
+                let trig = r
+                    .as_ref()
+                    .and_then(|rr| rr.trigger)
+                    .map(crate::fmt_tokens)
+                    .unwrap_or_else(|| "unknown".into());
+                let muw = r.as_ref().and_then(|rr| rr.margin_under_wall);
+                let muw_str = match muw {
+                    Some(n) => crate::fmt_signed(n),
+                    None => "unknown".into(),
+                };
+                let muw_tint = match muw {
+                    Some(n) if n <= 0 => theme::WARN,
+                    _ => theme::TEXT,
+                };
+                let cyc = r
+                    .as_ref()
+                    .map(|rr| {
+                        if rr.cycle_estimate.is_empty() {
+                            "unknown".to_string()
+                        } else {
+                            format!("~{} tokens", rr.cycle_estimate)
+                        }
+                    })
+                    .unwrap_or_else(|| "unknown".into());
+                let ceil = r
+                    .as_ref()
+                    .and_then(|rr| rr.input_ceiling)
+                    .map(crate::fmt_signed)
+                    .unwrap_or_else(|| "unknown".into());
+                ui.horizontal_top(|ui| {
+                    Self::readout(ui, "TRIGGER POINT", &trig, theme::TEXT);
+                    ui.add_space(48.0);
+                    Self::readout(ui, "MARGIN UNDER THE WALL", &muw_str, muw_tint);
+                    ui.add_space(48.0);
+                    Self::readout(ui, "ESTIMATED COMPACTION CYCLE", &cyc, theme::TEXT);
+                    ui.add_space(48.0);
+                    Self::readout(ui, "INPUT CEILING", &ceil, theme::TEXT);
+                });
+                ui.add_space(8.0);
+                let note = r
+                    .as_ref()
+                    .map(|rr| rr.card_note.clone())
+                    .unwrap_or_else(|| {
+                        "Readouts arrive once the CLI answers for these slider values.".into()
+                    });
+                ui.label(
+                    egui::RichText::new(note)
+                        .size(theme::HINT)
+                        .color(theme::FAINT),
+                );
+                // One blunt banner class at a time: danger for a gate
+                // violation, warning plus acknowledgement for a risk class,
+                // and the calm gate-pass line only in the absence of both.
+                if let Some(rr) = &r {
+                    if !rr.gate_ok {
+                        ui.add_space(10.0);
+                        widgets::banner(ui, theme::DANGER_TEXT, &rr.gate_reasons.join(" "), "");
+                    } else if needs_ack {
+                        ui.add_space(10.0);
+                        widgets::banner(
+                            ui,
+                            theme::WARN,
+                            rr.risk_statement.as_deref().unwrap_or(""),
+                            "",
+                        );
+                        ui.add_space(8.0);
+                        widgets::ack_row(
+                            ui,
+                            &mut self.custom_ack,
+                            "I understand the risks and want to apply this corridor.",
+                        );
+                    } else if !rr.gate_pass_note.is_empty() {
+                        ui.add_space(10.0);
+                        ui.label(
+                            egui::RichText::new(&rr.gate_pass_note)
+                                .size(theme::META)
+                                .color(theme::OK),
+                        );
+                    }
+                }
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    let gate_ok = r.as_ref().map(|rr| rr.gate_ok).unwrap_or(false);
+                    let matching = r
+                        .as_ref()
+                        .map(|rr| rr.matching_preset.is_some())
+                        .unwrap_or(false);
+                    let can_apply =
+                        !self.busy() && gate_ok && matching && (!needs_ack || self.custom_ack);
+                    let preset = r
+                        .as_ref()
+                        .and_then(|rr| rr.matching_preset.clone())
+                        .unwrap_or_default();
+                    if widgets::button(ui, "Apply corridor", widgets::Btn::Primary, can_apply)
+                        .clicked()
+                    {
+                        let mut args = vec![
+                            "apply".to_string(),
+                            preset.clone(),
+                            "--skip-poll".to_string(),
+                        ];
+                        if needs_ack {
+                            args.push("--i-know-risks".to_string());
+                        }
+                        self.run_cli(&format!("apply {preset}"), args);
+                    }
+                    ui.add_space(10.0);
+                    widgets::button(ui, "Save as preset…", widgets::Btn::Secondary, false);
+                });
+                ui.add_space(8.0);
+                let button_note = match &r {
+                    Some(rr) if !rr.gate_ok || rr.matching_preset.is_none() => {
+                        rr.apply_note.clone()
+                    }
+                    Some(rr) => rr.save_note.clone(),
+                    None => String::new(),
+                };
+                if !button_note.is_empty() {
+                    ui.label(
+                        egui::RichText::new(button_note)
+                            .size(theme::META)
+                            .color(theme::FAINT),
+                    );
+                }
+                if !self.custom_err.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new(&self.custom_err)
+                            .size(theme::HINT)
+                            .color(theme::DANGER_TEXT),
+                    );
+                }
+            });
+    }
+
+    /// Fill the held slider values and the inherited KV mode from a preset.
+    fn fill_from_profile(&mut self, p: &crate::ProfileInfo) {
+        if let Some(w) = p.window {
+            self.custom_window = w as f64;
+        }
+        if let Some(c) = p.cap {
+            self.custom_cap = c as f64;
+        }
+        if let Some(r) = p.ratio {
+            self.custom_ratio = r;
+        }
+        self.custom_kv = p.kv.clone();
+    }
+
+    /// One resolve call for the held values. Called on slider release and on
+    /// preset clicks, never mid-drag (owner's call, 2027-01-01).
+    fn refresh_custom(&mut self) {
+        let rstr = format!("{:.2}", self.custom_ratio);
+        let w = self.custom_window.round() as u64;
+        let c = self.custom_cap.round() as u64;
+        let mut args = vec![
+            "resolve".to_string(),
+            w.to_string(),
+            rstr.clone(),
+            c.to_string(),
+        ];
+        if !self.custom_kv.is_empty() {
+            args.push("--kv".to_string());
+            args.push(self.custom_kv.clone());
+        }
+        args.push("--json".to_string());
+        let label = format!("resolve {w} {rstr} {c}");
+        self.run_cli(&label, args);
+    }
+
+    /// One slider row: title left, held value right in monospace, the track
+    /// over the CLI-declared range, step ticks, and named ticks from the CLI.
+    /// Returns true when the pointer released, which is the only moment the
+    /// readouts refresh.
+    fn slider_row_f(
+        ui: &mut egui::Ui,
+        title: &str,
+        value: &mut f64,
+        spec: &crate::RangeSpec,
+        named: &[crate::NamedTick],
+        display: &str,
+    ) -> bool {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(title)
+                    .size(theme::BODY)
+                    .color(theme::TEXT)
+                    .strong(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(display)
+                        .monospace()
+                        .size(theme::BODY)
+                        .color(theme::TEXT),
+                );
+            });
+        });
+        if spec.max <= spec.min {
+            // No resolve payload yet: a disabled placeholder, never a
+            // fabricated range.
+            ui.add_enabled(false, egui::Slider::new(value, 0.0..=1.0).show_value(false));
+            return false;
+        }
+        let resp = ui.add(
+            egui::Slider::new(value, spec.min..=spec.max)
+                .show_value(false)
+                .trailing_fill(true),
+        );
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), egui::Sense::hover());
+        let count = (((spec.max - spec.min) / spec.step.max(f64::EPSILON)).round() as usize).max(1);
+        for i in 0..=count {
+            let x = rect.left() + (i as f32 / count as f32) * rect.width();
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x - 0.5, rect.top()), egui::vec2(1.0, 5.0)),
+                0.0,
+                theme::LINE,
+            );
+        }
+        for nt in named {
+            let frac = (((nt.at - spec.min) / (spec.max - spec.min)).clamp(0.0, 1.0)) as f32;
+            let x = rect.left() + frac * rect.width();
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x - 1.0, rect.top()), egui::vec2(2.0, 6.0)),
+                0.0,
+                theme::MUTED,
+            );
+            ui.painter().text(
+                egui::pos2(x, rect.top() + 8.0),
+                egui::Align2::CENTER_TOP,
+                format!("{:.2} {}", nt.at, nt.label),
+                egui::FontId::new(theme::META, egui::FontFamily::Proportional),
+                theme::FAINT,
+            );
+        }
+        // drag_stopped is the release frame: the only moment the readouts
+        // refresh (owner's call, 2027-01-01).
+        resp.drag_stopped()
+    }
+
+    /// Snap a held value onto the CLI-declared step grid. Control plumbing:
+    /// the grid is a CLI fact, no corridor number is computed here (D1).
+    fn snap_to(value: &mut f64, spec: &crate::RangeSpec) {
+        if spec.step > 0.0 {
+            let n = ((*value - spec.min) / spec.step).round();
+            *value = (spec.min + n * spec.step).clamp(spec.min, spec.max);
+        }
+    }
+
+    /// One cell of the readout row: a small-caps heading over a monospace
+    /// value, the value always verbatim CLI output.
+    fn readout(ui: &mut egui::Ui, heading: &str, value: &str, tint: egui::Color32) {
+        ui.vertical(|ui| {
+            ui.label(
+                egui::RichText::new(heading)
+                    .size(theme::META)
+                    .color(theme::FAINT),
+            );
+            ui.label(
+                egui::RichText::new(value)
+                    .monospace()
+                    .size(theme::BODY)
+                    .color(tint),
+            );
         });
     }
 }

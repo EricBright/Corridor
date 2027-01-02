@@ -69,6 +69,20 @@ It is sourced after the facts and before the `CORRIDOR_*` env vars, so precedenc
 
 *For the full documentation index, see [README.md](../README.md).*
 
+## Banner classes, modal verbs, and the custom card (wave 2, 2027-01-02)
+
+The custom corridor card on the Corridors page shows one banner class at a time, and the class is decided by what the CLI can prove, not by how alarming the composition looks.
+
+- Danger class, Apply locked: the gate arithmetic fails. The banner is the CLI's own gate reason, blunt and numeric, and Apply stays disabled until the values come back inside the gate. Nothing reassures beside it.
+- Warning class plus acknowledgement: the gate passes but the composition carries a risk class, fp16 KV at or above the fact `FP16_RISK_WINDOW_MIN`, or a matched experimental profile. The banner is the CLI's risk statement and the checkbox mirrors `--i-know-risks`.
+- No banner: the calm gate-pass line appears only in the absence of both classes above. Reassurance never sits beside danger.
+
+The modal verbs match the proof. "Will fail" appears only where the CLI owns the equation that fails, trigger plus cap versus the window, or window versus Strata's dropdown. Elsewhere the sentences state proven facts plainly, with numbers, and no invented certainty: fp16 doubling the cache is proven, but a freeze is conditional on VRAM headroom the resolve path does not measure, so the banner says the doubling and stops there. When headroom becomes measurable, the sentence may be upgraded with the comparison shown.
+
+Readouts refresh on slider release, one resolve call per release, never mid-drag, and the value label echoes the held value only. The preset pills' lit state is resolve's `matching_preset`; the GUI compares nothing. Save as preset stays disabled this wave by the owner's decision: writing a preset needs the provider and model identity the card does not hold, a named follow-up.
+
+The prose rules behind all of this live in docs/STYLE.md, section "Interface prose", which cites the KDE Human Interface Guidelines (https://develop.kde.org/hig/text_and_labels/) for the sentence-case and terminal-period classes.
+
 ## Model capability misalignment (wave 1, 2027-01-01)
 
 `status` compares what the engine reports about the loaded model's input
