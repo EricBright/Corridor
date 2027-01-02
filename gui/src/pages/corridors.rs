@@ -681,6 +681,13 @@ impl crate::CorridorApp {
             return false;
         }
         let w = ui.available_width();
+        // egui's Slider allocates its own response from Spacing::slider_width
+        // and ignores the rect handed to it, so the row's width has to be
+        // pushed into the style before the add (owner's observation,
+        // 2027-01-02): without this the drawn track stops at the 100px
+        // default while the tick ruler spans the row, and the handle never
+        // reaches the tick it belongs to.
+        ui.style_mut().spacing.slider_width = w;
         let resp = ui.add_sized(
             egui::vec2(w, 18.0),
             egui::Slider::new(value, spec.min..=spec.max)
@@ -785,6 +792,9 @@ impl crate::CorridorApp {
         }
         let mut idx_f = idx as f64;
         let w = ui.available_width();
+        // Same style push as slider_row_f: the track must span the row so
+        // the handle and the tick ruler share one geometry.
+        ui.style_mut().spacing.slider_width = w;
         let resp = ui.add_sized(
             egui::vec2(w, 18.0),
             egui::Slider::new(&mut idx_f, 0.0..=(n as f64 - 1.0))
