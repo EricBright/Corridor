@@ -319,12 +319,12 @@ cmd_list() {
         # card fills its sliders and its KV inheritance from these, so the
         # classification and the pill names stay CLI-owned (D1).
         local pill="${PF_NAME#*-}"; pill="${pill^}"
-        profiles_json+=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","kv_quality":"%s","gate_ok":true,"ratio":%s,"pill_label":"%s","kv":"%s"}' \
+        profiles_json+=$(printf '{"name":"%s","window":%s,"trigger":%s,"cap":%s,"margin_left":%s,"room":%s,"risk":"%s","quality":"%s","cadence":"%s","kv_quality":"%s","gate_ok":true,"ratio":%s,"pill_label":"%s","kv":"%s","maxout":%s}' \
           "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$ROOM" "$PF_RISK" \
           "${PF_QUALITY//\"/\\\"}" \
           "$(cycle_estimate "$PF_W" "$PF_RATIO" "$PF_HEADROOM" "$PF_MAXOUT" "$PF_RETAINRATIO" "$PF_RETAINTAIL")" \
           "$(kv_quality_text "$PF_KV")" \
-          "$PF_RATIO" "$pill" "$PF_KV")
+          "$PF_RATIO" "$pill" "$PF_KV" "$PF_MAXOUT")
       else
         printf '  %-24s %10s %10s %10s %9s  %s\n' "$PF_NAME" "$PF_W" "$TRIGGER" "$CAP" "$MARGIN_LEFT" "$PF_RISK"
         [[ -n "$PF_QUALITY" ]] && printf '      %squality:%s  %s\n' "$C_DIM" "$C_RST" "$PF_QUALITY"
@@ -605,10 +605,15 @@ cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
   # sanctioned profile reader; a composition that matches a preset inherits
   # that profile's knobs, otherwise the facts defaults.
   local f match_name="" match_kv="" match_hr="" match_ms="" match_mf="" match_rr="" match_rt="" match_risk=""
+  # Matching compares numbers, not spellings: the GUI formats its held ratio
+  # with two decimals, so 0.7 arrives as "0.70" while the profile stores
+  # "0.7". Normalising both sides through %.10g keeps a preset lit after its
+  # own pill is clicked (owner's observation, 2027-01-01).
+  local ratio_norm; ratio_norm=$(printf '%.10g\n' "$ratio")
   for f in "$PROFILES_DIR"/*.env; do
     [[ -f "$f" ]] || continue
     load_profile "$f"
-    if [[ -z "$match_name" && "$PF_W" == "$window" && "$PF_RATIO" == "$ratio" && "$PF_MAXOUT" == "$cap" ]]; then
+    if [[ -z "$match_name" && "$PF_W" == "$window" && "$(printf '%.10g\n' "$PF_RATIO")" == "$ratio_norm" && "$PF_MAXOUT" == "$cap" ]]; then
       match_name="$PF_NAME"; match_kv="$PF_KV"; match_hr="$PF_HEADROOM"; match_ms="$PF_MINSUM"
       match_mf="$PF_MARGIN"; match_rr="$PF_RETAINRATIO"; match_rt="$PF_RETAINTAIL"; match_risk="$PF_RISK"
     fi
@@ -644,6 +649,18 @@ cmd_resolve() { # cmd_resolve <window> <ratio> <cap> [--kv <mode>] [--json]
   local gate_ok=1; (( ${#reasons[@]} == 0 )) || gate_ok=0
 
   local risk_class="safe" risk_confirm=0 risk_statement=""
+  # The window slider's accepted values: Strata's dropdown values filtered to
+  # the declared range, emitted additively so the GUI can draw a slider that
+  # visits only values the engine accepts (owner's observation, 2027-01-01).
+  local choices_json="[" cfirst=1 v
+  for v in $STRATA_DROPDOWN_VALUES; do
+    if [[ "$v" -ge "$RESOLVE_WINDOW_MIN" && "$v" -le "$RESOLVE_WINDOW_MAX" ]]; then
+      (( cfirst )) || choices_json+=","
+      cfirst=0
+      choices_json+="$v"
+    fi
+  done
+  choices_json+="]"
   if [[ "$kv_mode" == "fp16" && "$window" -ge "$FP16_RISK_WINDOW_MIN" ]]; then
     risk_class="experimental-kv"; risk_confirm=1
     risk_statement="FP16 KV at a $window-token window doubles the KV cache memory over the INT8 baseline."
@@ -685,7 +702,7 @@ out = {
     "input_ceiling": int(a[8]),
     "cycle_estimate": a[10],
     "gate_ok": bool(int(a[11])),
-    "gate_reasons": a[38:],
+    "gate_reasons": a[39:],
     "risk_class": a[12],
     "risk_confirm_required": bool(int(a[13])),
     "risk_statement": a[14] or None,
@@ -702,7 +719,8 @@ out = {
                   "margin_floor": int(a[17]), "retain_ratio": float(a[18]),
                   "retain_tail": a[19] == "true"},
     "ranges": {
-        "window": {"min": int(a[20]), "max": int(a[21]), "step": int(a[22])},
+        "window": {"min": int(a[20]), "max": int(a[21]), "step": int(a[22]),
+                   "choices": json.loads(a[38])},
         "ratio": {"min": float(a[23]), "max": float(a[24]), "step": float(a[25])},
         "cap": {"min": int(a[26]), "max": int(a[27]), "step": int(a[28])},
     },
@@ -718,6 +736,7 @@ print(json.dumps(out))
       "$RESOLVE_RATIO_TICK_1" "$RESOLVE_RATIO_TICK_1_LABEL" \
       "$RESOLVE_RATIO_TICK_2" "$RESOLVE_RATIO_TICK_2_LABEL" \
       "$match_risk" "$apply_note" "$gate_pass_note" "$save_note" "$card_note" \
+      "$choices_json" \
       ${reasons[@]+"${reasons[@]}"}
   else
     printf '%s\n' "resolve window=$window ratio=$ratio cap=$cap (kv $kv_mode, inherited from ${match_name:-facts defaults})"

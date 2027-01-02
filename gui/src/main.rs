@@ -52,6 +52,11 @@ pub(crate) struct ProfileInfo {
     pub(crate) pill_label: String,
     #[serde(default)]
     pub(crate) kv: String,
+    // The profile's own max-output. `cap` in this contract is the bound
+    // route's ceiling, not the profile's maxout; the custom card fills its
+    // cap slider from maxout so a pill click yields a triple that matches.
+    #[serde(default)]
+    pub(crate) maxout: Option<u64>,
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -119,6 +124,10 @@ pub(crate) struct RangeSpec {
     pub(crate) max: f64,
     #[serde(default)]
     pub(crate) step: f64,
+    // Additive in the polish batch: for the window, the dropdown values in
+    // range, so the slider visits only values Strata accepts.
+    #[serde(default)]
+    pub(crate) choices: Vec<f64>,
 }
 
 #[derive(Deserialize, Clone, Default)]

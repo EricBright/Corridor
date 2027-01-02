@@ -723,6 +723,9 @@ jchk "resolve: named ticks come from facts" "len(d['named_ticks'])" "2"
 jchk "resolve: matched risk is CLI-owned" "d['matched_risk']" "safe"
 jchk "resolve: apply note is a sentence" "d['apply_note'].startswith('Apply corridor runs')" "True"
 jchk "resolve: card note names the kv mode" "d['card_note'].startswith('Readouts and risk')" "True"
+jchk "resolve: window choices are the dropdown values in range" "d['ranges']['window']['choices']" "[131072, 262144, 524288]"
+runj resolve 131072 0.70 24576 --json
+jchk "resolve: ratio match tolerates trailing-zero formatting" "d['matching_preset']" "128k-stable"
 runj resolve 262144 0.75 32768
 agrep "resolve: human branch prints readouts" "margin left" "$OUT"
 runj resolve 262144 0.9 65536
@@ -730,7 +733,7 @@ agrep "resolve: human branch is blunt" "Will fail" "$OUT"
 t "resolve exits 1 on gate violation" 1 resolve 262144 0.9 65536
 t "resolve exits 0 when the gate passes" 0 resolve 262144 0.75 32768
 runj list --json
-jchk "list: contract keys additive" "{'ratio','pill_label','kv'} <= set(d['profiles'][0].keys())" "True"
+jchk "list: contract keys additive" "{'ratio','pill_label','kv','maxout'} <= set(d['profiles'][0].keys())" "True"
 
 printf '\n%s\n' "────────────────────────────────────────────"
 printf '  passed: %s   failed: %s\n' "$pass" "$fail"

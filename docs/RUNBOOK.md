@@ -83,6 +83,8 @@ Readouts refresh on slider release, one resolve call per release, never mid-drag
 
 The prose rules behind all of this live in docs/STYLE.md, section "Interface prose", which cites the KDE Human Interface Guidelines (https://develop.kde.org/hig/text_and_labels/) for the sentence-case and terminal-period classes.
 
+The owner's observations on the installed bundle (2027-01-02) produced a polish batch. The three banner classes now share one widget: the gate-pass line renders through widgets::banner tinted OK, same box and same type scale as danger and warn, so switching class never reshapes the layout; what remains of the height change is the line count of the CLI's own sentence, which is content, not class. The window slider became an index over resolve's ranges.window.choices, Strata's dropdown values inside the declared range, tick-marked at each accepted value, so the slider never visits an intermediate the engine would refuse. The cap slider fills from the profile's own maxout, a new additive list key, rather than the bound route's ceiling, which is what had kept every preset pill dark, and resolve now compares ratios numerically, so the two-decimal formatting the GUI sends cannot miss a match. Sliders take the full available width and their ticks inset to the handle's travel.
+
 ## Model capability misalignment (wave 1, 2027-01-01)
 
 `status` compares what the engine reports about the loaded model's input

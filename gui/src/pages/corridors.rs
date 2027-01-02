@@ -420,14 +420,28 @@ impl crate::CorridorApp {
                     .map(|rr| rr.ranges.window.clone())
                     .unwrap_or_default();
                 let wdisp = crate::fmt_tokens(self.custom_window.round() as u64);
-                let rel = Self::slider_row_f(
-                    ui,
-                    "Context window",
-                    &mut self.custom_window,
-                    &spec_w,
-                    &[],
-                    &wdisp,
-                );
+                // The window visits only Strata's dropdown values in range
+                // (owner's observation, 2027-01-01): an index slider over
+                // resolve's choices, never a uniform grid that lands on
+                // values the engine would refuse.
+                let rel = if spec_w.choices.is_empty() {
+                    Self::slider_row_f(
+                        ui,
+                        "Context window",
+                        &mut self.custom_window,
+                        &spec_w,
+                        &[],
+                        &wdisp,
+                    )
+                } else {
+                    Self::slider_row_choices(
+                        ui,
+                        "Context window",
+                        &mut self.custom_window,
+                        &spec_w.choices,
+                        &wdisp,
+                    )
+                };
                 if rel {
                     Self::snap_to(&mut self.custom_window, &spec_w);
                     self.refresh_custom();
@@ -548,11 +562,11 @@ impl crate::CorridorApp {
                         );
                     } else if !rr.gate_pass_note.is_empty() {
                         ui.add_space(10.0);
-                        ui.label(
-                            egui::RichText::new(&rr.gate_pass_note)
-                                .size(theme::META)
-                                .color(theme::OK),
-                        );
+                        // Same box, same type scale as the danger and warn
+                        // classes (owner's observation, 2027-01-01): the
+                        // calm line is a banner like the others, tinted OK,
+                        // so switching class never reshapes the layout.
+                        widgets::banner(ui, theme::OK, &rr.gate_pass_note, "");
                     }
                 }
                 ui.add_space(14.0);
@@ -615,7 +629,9 @@ impl crate::CorridorApp {
         if let Some(w) = p.window {
             self.custom_window = w as f64;
         }
-        if let Some(c) = p.cap {
+        // maxout is the profile's own output cap; `cap` in the list contract
+        // is the bound route's ceiling and does not identify the preset.
+        if let Some(c) = p.maxout.or(p.cap) {
             self.custom_cap = c as f64;
         }
         if let Some(r) = p.ratio {
@@ -657,38 +673,27 @@ impl crate::CorridorApp {
         named: &[crate::NamedTick],
         display: &str,
     ) -> bool {
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(title)
-                    .size(theme::BODY)
-                    .color(theme::TEXT)
-                    .strong(),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(display)
-                        .monospace()
-                        .size(theme::BODY)
-                        .color(theme::TEXT),
-                );
-            });
-        });
+        Self::slider_title(ui, title, display);
         if spec.max <= spec.min {
             // No resolve payload yet: a disabled placeholder, never a
             // fabricated range.
             ui.add_enabled(false, egui::Slider::new(value, 0.0..=1.0).show_value(false));
             return false;
         }
-        let resp = ui.add(
+        let w = ui.available_width();
+        let resp = ui.add_sized(
+            egui::vec2(w, 18.0),
             egui::Slider::new(value, spec.min..=spec.max)
                 .show_value(false)
                 .trailing_fill(true),
         );
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 16.0), egui::Sense::hover());
         let count = (((spec.max - spec.min) / spec.step.max(f64::EPSILON)).round() as usize).max(1);
         for i in 0..=count {
-            let x = rect.left() + (i as f32 / count as f32) * rect.width();
+            // The handle travels between the track ends inset by about a
+            // handle radius; step ticks share that inset (owner's
+            // observation, 2027-01-01).
+            let x = rect.left() + 8.0 + (i as f32 / count as f32) * (rect.width() - 16.0);
             ui.painter().rect_filled(
                 egui::Rect::from_min_size(egui::pos2(x - 0.5, rect.top()), egui::vec2(1.0, 5.0)),
                 0.0,
@@ -697,7 +702,7 @@ impl crate::CorridorApp {
         }
         for nt in named {
             let frac = (((nt.at - spec.min) / (spec.max - spec.min)).clamp(0.0, 1.0)) as f32;
-            let x = rect.left() + frac * rect.width();
+            let x = rect.left() + 8.0 + frac * (rect.width() - 16.0);
             ui.painter().rect_filled(
                 egui::Rect::from_min_size(egui::pos2(x - 1.0, rect.top()), egui::vec2(2.0, 6.0)),
                 0.0,
@@ -727,6 +732,92 @@ impl crate::CorridorApp {
 
     /// One cell of the readout row: a small-caps heading over a monospace
     /// value, the value always verbatim CLI output.
+    /// The title row shared by both slider kinds: label left, current value
+    /// right in monospace.
+    fn slider_title(ui: &mut egui::Ui, title: &str, display: &str) {
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new(title)
+                    .size(theme::BODY)
+                    .color(theme::TEXT)
+                    .strong(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    egui::RichText::new(display)
+                        .monospace()
+                        .size(theme::BODY)
+                        .color(theme::TEXT),
+                );
+            });
+        });
+    }
+
+    /// The window slider visits only the values Strata's dropdown accepts.
+    /// The choices list is CLI output (resolve's ranges.window.choices, the
+    /// dropdown fact filtered to the declared range), so the slider snaps to
+    /// real values by construction and never offers an intermediate the
+    /// engine would refuse (owner's observation, 2027-01-01). The handle is
+    /// an index into that list; a tick marks every accepted value.
+    fn slider_row_choices(
+        ui: &mut egui::Ui,
+        title: &str,
+        value: &mut f64,
+        choices: &[f64],
+        display: &str,
+    ) -> bool {
+        Self::slider_title(ui, title, display);
+        if choices.is_empty() {
+            // No resolve payload yet: a disabled placeholder, never a
+            // fabricated set of choices.
+            ui.add_enabled(false, egui::Slider::new(value, 0.0..=1.0).show_value(false));
+            return false;
+        }
+        let n = choices.len();
+        let mut idx = 0usize;
+        let mut best = f64::INFINITY;
+        for (i, c) in choices.iter().enumerate() {
+            let d = (c - *value).abs();
+            if d < best {
+                best = d;
+                idx = i;
+            }
+        }
+        let mut idx_f = idx as f64;
+        let w = ui.available_width();
+        let resp = ui.add_sized(
+            egui::vec2(w, 18.0),
+            egui::Slider::new(&mut idx_f, 0.0..=(n as f64 - 1.0))
+                .step_by(1.0)
+                .show_value(false)
+                .trailing_fill(true),
+        );
+        idx = idx_f.round() as usize;
+        *value = choices[idx.min(n - 1)];
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 16.0), egui::Sense::hover());
+        for (i, c) in choices.iter().enumerate() {
+            let frac = if n > 1 {
+                i as f32 / (n as f32 - 1.0)
+            } else {
+                0.5
+            };
+            let x = rect.left() + 8.0 + frac * (rect.width() - 16.0);
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(egui::pos2(x - 1.0, rect.top()), egui::vec2(2.0, 6.0)),
+                0.0,
+                theme::MUTED,
+            );
+            ui.painter().text(
+                egui::pos2(x, rect.top() + 8.0),
+                egui::Align2::CENTER_TOP,
+                format!("{}K", (c / 1024.0).round() as u64),
+                egui::FontId::new(theme::META, egui::FontFamily::Proportional),
+                theme::FAINT,
+            );
+        }
+        resp.drag_stopped()
+    }
+
     fn readout(ui: &mut egui::Ui, heading: &str, value: &str, tint: egui::Color32) {
         ui.vertical(|ui| {
             ui.label(
